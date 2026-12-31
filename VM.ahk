@@ -311,26 +311,60 @@ PollSettingsIni() {
 }
 EmergencyUnfreezeEverything(*) {
     global ConfigFile, PrankFile, ScrambleFile, TrollFile, BridgeFile, StateFile
-    global IsInputLocked, Overlays, dlBlocked, devBlocked, NetLagActive, DropClicksOn, VmAudioPlayer, VoiceObj
+    global ClipIniFile, CmdIniFile, ScambaitIniFile
+    global IsInputLocked, Overlays, dlBlocked, devBlocked, NetLagActive, DropClicksOn
+    global VmAudioPlayer, VoiceObj, MasterActive, DriveZAlertOn, AppsActive, SitesActive
+    global ClipActive, CmdActive, ScramActive, DodgeOn, FakeBarOn, SoundsOn, TempUnlockedUntil
 
+    ; 1. Stop Audio & TTS
     try VmAudioPlayer.controls.stop()
     try VoiceObj.Speak("", 2)
 
+    ; 2. Unlock Mouse, Keyboard & Input Lock
     ApplyVMLock(false)
     BlockInput("Off")
     BlockInput("MouseMoveOff")
     try IniWrite("0", ConfigFile, "InputLock", "Active")
 
-    dlBlocked := false
-    devBlocked := false
+    ; 3. Unlock Folder Protection, Drive Z:\ Guard, App Blocker & Website Blocker
+    MasterActive      := 0
+    DriveZAlertOn     := 0
+    AppsActive        := 0
+    SitesActive       := 0
+    TempUnlockedUntil := A_TickCount + 86400000 ; 24-hour bypass
+    UpdateWindowsHostsFile(0, "")
+    try {
+        IniWrite("0", ConfigFile, "Protection", "MasterActive")
+        IniWrite("0", ConfigFile, "Protection", "DriveZAlertOn")
+        IniWrite("0", ConfigFile, "Blocker", "AppsActive")
+        IniWrite("0", ConfigFile, "Blocker", "SitesActive")
+    }
+
+    ; 4. Unlock Clipboard & CMD Trolls
+    ClipActive  := 0
+    CmdActive   := 0
+    ScramActive := 0
+    try {
+        IniWrite("0", ClipIniFile, "Clipboard", "Active")
+        IniWrite("0", CmdIniFile, "CmdTroll", "Active")
+        IniWrite("0", ScrambleFile, "Scrambler", "Active")
+    }
+
+    ; 5. Unlock Browser Downloads, DevTools & Network Lag
+    dlBlocked    := false
+    devBlocked   := false
     NetLagActive := false
     DropClicksOn := false
     SetAllBrowsersDL(0)
     SetAllBrowsersDev(1)
     UpdateFirefoxPolicy(false, false)
+    try {
+        IniWrite("0", ScambaitIniFile, "Lag", "Active")
+        IniWrite("0", ScambaitIniFile, "Lag", "DropClicks")
+    }
 
+    ; 6. Stop All Pranks, Fake BSOD/Update, Troll Pack & Visual Overlays
     EmergencyStopAll()
-
     DodgeOn := false, FakeBarOn := false, SoundsOn := false
     DestroyFakeBar()
     try {
@@ -339,10 +373,8 @@ EmergencyUnfreezeEverything(*) {
         IniWrite("0", TrollFile, "TrollPack", "Sounds")
     }
 
-    ScramActive := false
-    try IniWrite("0", ScrambleFile, "Scrambler", "Active")
-
     DestroyTextOverlay()
+    DestroyVideoWallpaper()
     ClearDrawOverlay()
     for _, ov in Overlays {
         ov.destroyed := true
@@ -351,8 +383,10 @@ EmergencyUnfreezeEverything(*) {
     Overlays.Clear()
     try IniWrite("clear", StateFile, "Global", "Action")
 
-    Run("taskkill /F /IM msedge.exe", , "Hide")
-    SoundBeep(1200, 150)
+    ; 7. Close Kiosk Edge Windows & Confirm with Double Beep
+    try Run("taskkill /F /IM msedge.exe", , "Hide")
+    SoundBeep(1000, 120)
+    SoundBeep(1500, 150)
 }
 
 ApplyVMLock(state) {
@@ -372,8 +406,10 @@ ApplyVMLock(state) {
 }
 
 FreezeMouseCenter() {
-    MouseMove(A_ScreenWidth // 2, A_ScreenHeight // 2, 0)
+    if !IsMouseOverStealthPanic()
+        MouseMove(A_ScreenWidth // 2, A_ScreenHeight // 2, 0)
 }
+
 ; ==============================================================================
 ; PART 4 / 20: STEALTH EMERGENCY UNFREEZE BUTTON & INPUT LOCK HELPERS
 ; ==============================================================================
@@ -390,6 +426,26 @@ posX := (A_ScreenWidth - btnW) // 2
 posY := workBottom - btnH - 6
 StealthPanicGui.Show("x" posX " y" posY " w" btnW " h" btnH " NoActivate")
 DllCall("SetWindowDisplayAffinity", "Ptr", StealthPanicGui.Hwnd, "UInt", 0x11)
+
+SetTimer(KeepPanicButtonAccessible, 40)
+
+KeepPanicButtonAccessible() {
+    global StealthPanicGui, IsInputLocked, ActiveScreenMode
+    if !IsObject(StealthPanicGui) || !DllCall("IsWindowVisible", "Ptr", StealthPanicGui.Hwnd)
+        return
+
+    ; Keep panic button above fake BSOD, Update, and Lock overlays
+    if (IsInputLocked || ActiveScreenMode != "")
+        WinSetAlwaysOnTop(1, StealthPanicGui.Hwnd)
+
+    ; Temporarily release OS BlockInput when hovering over the panic button so it can be clicked
+    if (IsInputLocked) {
+        if IsMouseOverStealthPanic()
+            BlockInput("Off")
+        else
+            BlockInput("On")
+    }
+}
 
 ; ==============================================================================
 ; PART 5 / 20: DRIVE Z:\ GUARD & WINDOWS HOSTS FILE BLOCKER
@@ -2891,6 +2947,8 @@ F8::ClearDrawOverlay()
 
 ; --- Allow clicking the Stealth Unfreeze Button even when VM Input Lock is ON ---
 #HotIf IsInputLocked && IsMouseOverStealthPanic()
+*LButton::EmergencyUnfreezeEverything()
+#HotIf
 *LButton:: {
     global ClickFlash, MasterActive, ProtectCopyCut, ProtectRename, ProtectDelete, ProtectRecycleBin, TempUnlockedUntil
     global NetLagActive, DropClicksOn
