@@ -3,11 +3,6 @@
 #NoTrayIcon
 Persistent()
 
-#Requires AutoHotkey v2.0
-#SingleInstance Force
-#NoTrayIcon
-Persistent()
-
 ; ==============================================================================
 ; PART 1 / 20: ADMIN ELEVATION, SHARED FOLDER LOCK (Z:\Config) & FILE GLOBALS
 ; ==============================================================================
