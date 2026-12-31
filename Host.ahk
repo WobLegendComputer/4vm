@@ -821,7 +821,7 @@ CheckLogViewerUpdates() {
     if !IsObject(LogViewerBox)
         return
 
-    logPath := SharedDir "\keylogger.txt"
+    logPath := SharedDir "\keylog.txt"
     if !FileExist(logPath) {
         LogViewerBox.Value := ""
         LogLastSize := -1
@@ -840,7 +840,7 @@ CheckLogViewerUpdates() {
 
 ClearLogViewerFile(*) {
     global SharedDir
-    logPath := SharedDir "\keylogger.txt"
+    logPath := SharedDir "\keylog.txt"
     try {
         FileOpen(logPath, "w", "UTF-8").Close()
         CheckLogViewerUpdates()
