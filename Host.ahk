@@ -1204,7 +1204,22 @@ global VideoStatusText := MyGui.Add("Text", "x" CX " y" CY+380 " w555 cGray", "S
 MainTabs.UseTab(16)
 
 MyGui.Add("GroupBox", "x" CX " y" CY " w255 h470", "Saved Errors (Double-Click to Send)")
-global LvFakeErrors := MyGui.Add("ListView", "x" CX+12 " y" CY+24 " w231 h392 Grid -Multi NoSortHdr", ["Preset Name", "Type"])
+
+global DdlFakeSearchBy := MyGui.Add("DropDownList", "x" CX+12 " y" CY+22 " w231 Choose1", [
+    "Search: All Fields",
+    "Search: Preset Name",
+    "Search: Window Title",
+    "Search: Error Message"
+])
+DdlFakeSearchBy.OnEvent("Change", FilterFakeErrorList)
+
+global EdtFakeSearch := MyGui.Add("Edit", "x" CX+12 " y" CY+50 " w200 h22", "")
+EdtFakeSearch.OnEvent("Change", FilterFakeErrorList)
+
+BtnExpandFakeList := MyGui.Add("Button", "x" CX+215 " y" CY+49 " w28 h24", "⤢")
+BtnExpandFakeList.OnEvent("Click", OpenExpandedFakeErrorList)
+
+global LvFakeErrors := MyGui.Add("ListView", "x" CX+12 " y" CY+78 " w231 h338 Grid -Multi NoSortHdr", ["Preset Name", "Type"])
 LvFakeErrors.ModifyCol(1, 155)
 LvFakeErrors.ModifyCol(2, 70)
 LvFakeErrors.OnEvent("Click", OnFakeErrorSelect)
@@ -1250,6 +1265,7 @@ BtnSaveFakeToList.OnEvent("Click", SaveCustomFakePreset)
 
 BtnSendFakeCustom := MyGui.Add("Button", "x" CX+415 " y" CY+424 " w125 h34", "Send Now")
 BtnSendFakeCustom.OnEvent("Click", (*) => SendCurrentFakeError())
+
 
 ; --- PAGE 17: VM WALLPAPER CHANGER ---
 MainTabs.UseTab(17)
@@ -4036,23 +4052,24 @@ SelectAndPlayVideo(*) {
 ; ==============================================================================
 ; PART 30 / 30: PAGE 16, 17 & 18 FUNCTIONS - FAKE ERRORS, WALLPAPER & SCAMBAIT
 ; ==============================================================================
+global FilteredFakeIndices := []
+global ExpandedFakeGui     := ""
+
 InitFakeErrorManager() {
     global AllFakePresets, LvFakeErrors
     LoadFakePresets()
-    if (AllFakePresets.Length > 0) {
+    if (LvFakeErrors.GetCount() > 0) {
         LvFakeErrors.Modify(1, "Select Focus")
-        LoadFakeItemIntoFields(1)
+        OnFakeErrorSelect(LvFakeErrors, 1)
     }
 }
 
 LoadFakePresets() {
-    global AllFakePresets, DefaultFakePresets, LvFakeErrors, FakeErrIniFile
+    global AllFakePresets, DefaultFakePresets, FakeErrIniFile
     AllFakePresets := []
-    LvFakeErrors.Delete()
 
     for P in DefaultFakePresets {
         AllFakePresets.Push([P[1], P[2], P[3], P[4], P[5], true])
-        LvFakeErrors.Add(, P[1], "Built-in")
     }
 
     Count := Integer(IniRead(FakeErrIniFile, "CustomPresets", "Count", "0"))
@@ -4065,15 +4082,45 @@ LoadFakePresets() {
             PIcon  := Integer(IniRead(FakeErrIniFile, Sec, "Icon", "1"))
             PBtns  := Integer(IniRead(FakeErrIniFile, Sec, "Btns", "1"))
             AllFakePresets.Push([PName, PTitle, PMsg, PIcon, PBtns, false])
-            LvFakeErrors.Add(, PName, "Custom")
         }
     }
+
+    FilterFakeErrorList()
 }
 
+FilterFakeErrorList(*) {
+    global AllFakePresets, FilteredFakeIndices, LvFakeErrors, EdtFakeSearch, DdlFakeSearchBy
+
+    searchTxt := IsSet(EdtFakeSearch) ? StrLower(Trim(EdtFakeSearch.Value)) : ""
+    mode      := IsSet(DdlFakeSearchBy) ? DdlFakeSearchBy.Value : 1
+    FilteredFakeIndices := []
+
+    LvFakeErrors.Opt("-Redraw")
+    LvFakeErrors.Delete()
+
+    for idx, item in AllFakePresets {
+        if (searchTxt != "") {
+            haystack := (mode = 2) ? StrLower(item[1])
+                      : (mode = 3) ? StrLower(item[2])
+                      : (mode = 4) ? StrLower(item[3])
+                      : StrLower(item[1] " " item[2] " " item[3])
+            if !InStr(haystack, searchTxt)
+                continue
+        }
+        FilteredFakeIndices.Push(idx)
+        LvFakeErrors.Add(, item[1], item[6] ? "Built-in" : "Custom")
+    }
+
+    LvFakeErrors.Opt("+Redraw")
+}
+
+
 OnFakeErrorSelect(LVObj, RowNumber) {
-    global AllFakePresets
-    if (RowNumber > 0 && RowNumber <= AllFakePresets.Length)
-        LoadFakeItemIntoFields(RowNumber)
+    global AllFakePresets, FilteredFakeIndices
+    if (RowNumber > 0 && RowNumber <= FilteredFakeIndices.Length) {
+        realIdx := FilteredFakeIndices[RowNumber]
+        LoadFakeItemIntoFields(realIdx)
+    }
 }
 
 LoadFakeItemIntoFields(Row) {
@@ -4087,7 +4134,7 @@ LoadFakeItemIntoFields(Row) {
 }
 
 SaveCustomFakePreset(*) {
-    global FakeErrIniFile, EdtFakePresetName, EdtFakeTitle, EdtFakeMsg, DdlFakeIcon, DdlFakeBtns, AllFakePresets, LvFakeErrors
+    global FakeErrIniFile, EdtFakePresetName, EdtFakeTitle, EdtFakeMsg, DdlFakeIcon, DdlFakeBtns, LvFakeErrors, EdtFakeSearch
     PName := Trim(EdtFakePresetName.Value)
 
     if (PName = "") {
@@ -4105,25 +4152,29 @@ SaveCustomFakePreset(*) {
     IniWrite(DdlFakeIcon.Value, FakeErrIniFile, Sec, "Icon")
     IniWrite(DdlFakeBtns.Value, FakeErrIniFile, Sec, "Btns")
 
+    if IsSet(EdtFakeSearch)
+        EdtFakeSearch.Value := ""
     LoadFakePresets()
-    NewRow := AllFakePresets.Length
-    LvFakeErrors.Modify(NewRow, "Select Focus Vis")
+    NewRow := LvFakeErrors.GetCount()
+    if (NewRow > 0)
+        LvFakeErrors.Modify(NewRow, "Select Focus Vis")
 }
 
 DeleteCustomFakePreset(*) {
-    global LvFakeErrors, AllFakePresets, DefaultFakePresets, FakeErrIniFile
+    global LvFakeErrors, AllFakePresets, FilteredFakeIndices, DefaultFakePresets, FakeErrIniFile
     Row := LvFakeErrors.GetNext(0, "F")
-    if (Row = 0) {
+    if (Row = 0 || Row > FilteredFakeIndices.Length) {
         MsgBox("Select an error from the list first.", "Nothing Selected", 48)
         return
     }
 
-    if (AllFakePresets[Row][6] = true) {
+    RealRow := FilteredFakeIndices[Row]
+    if (AllFakePresets[RealRow][6] = true) {
         MsgBox("Built-in presets cannot be deleted. Select a 'Custom' item to delete it.", "Cannot Delete", 48)
         return
     }
 
-    CustomIdx := Row - DefaultFakePresets.Length
+    CustomIdx := RealRow - DefaultFakePresets.Length
     Count := Integer(IniRead(FakeErrIniFile, "CustomPresets", "Count", "0"))
 
     Loop (Count - CustomIdx) {
@@ -4140,9 +4191,9 @@ DeleteCustomFakePreset(*) {
     IniWrite(Count - 1, FakeErrIniFile, "CustomPresets", "Count")
 
     LoadFakePresets()
-    if (AllFakePresets.Length > 0) {
+    if (LvFakeErrors.GetCount() > 0) {
         LvFakeErrors.Modify(1, "Select Focus")
-        LoadFakeItemIntoFields(1)
+        OnFakeErrorSelect(LvFakeErrors, 1)
     }
 }
 
@@ -4180,6 +4231,110 @@ SendCurrentFakeError() {
 
     ToolTip("Sent Fake Error to VM: " EdtFakeTitle.Value)
     SetTimer(() => ToolTip(), -1500)
+}
+
+OpenExpandedFakeErrorList(*) {
+    global ExpandedFakeGui, MyGui, AllFakePresets, EdtFakeSearch, DdlFakeSearchBy
+
+    if IsSet(ExpandedFakeGui) && IsObject(ExpandedFakeGui) {
+        try {
+            ExpandedFakeGui.Show()
+            return
+        }
+    }
+
+    expIndices := []
+
+    ExpandedFakeGui := Gui("+AlwaysOnTop +Resize +MaximizeBox +Owner" MyGui.Hwnd, "Fake Errors — Full List View")
+    ExpandedFakeGui.SetFont("s10", "Segoe UI")
+    ExpandedFakeGui.BackColor := "1E1E1E"
+
+    DdlExpSearchBy := ExpandedFakeGui.Add("DropDownList", "x14 y11 w185 Choose" (IsSet(DdlFakeSearchBy) ? DdlFakeSearchBy.Value : 1), [
+        "All Fields",
+        "Preset Name",
+        "Window Title",
+        "Error Message"
+    ])
+    EdtExpSearch := ExpandedFakeGui.Add("Edit", "x207 y11 w360 h26 Background2D2D2D cFFFFFF", IsSet(EdtFakeSearch) ? EdtFakeSearch.Value : "")
+    BtnExpClear  := ExpandedFakeGui.Add("Button", "x575 y10 w80 h28", "Clear")
+
+    LvExpanded := ExpandedFakeGui.Add("ListView", "x14 y48 w872 h430 Grid -Multi Background252526 cFFFFFF", ["Preset Name", "Window Title", "Error Message", "Type"])
+    LvExpanded.ModifyCol(1, 210)
+    LvExpanded.ModifyCol(2, 180)
+    LvExpanded.ModifyCol(3, 390)
+    LvExpanded.ModifyCol(4, 70)
+
+    ExpandedFakeGui.SetFont("s10 Bold", "Segoe UI")
+    BtnExpSend  := ExpandedFakeGui.Add("Button", "x14 y488 w240 h38", "🚀 Send Selected Error to VM")
+    BtnExpClose := ExpandedFakeGui.Add("Button", "x766 y488 w120 h38", "Close")
+    ExpandedFakeGui.SetFont("s10 Norm", "Segoe UI")
+
+    DdlExpSearchBy.OnEvent("Change", RenderExpandedList)
+    EdtExpSearch.OnEvent("Change", RenderExpandedList)
+    BtnExpClear.OnEvent("Click", (*) => (EdtExpSearch.Value := "", RenderExpandedList()))
+    LvExpanded.OnEvent("Click", SelectInExpanded)
+    LvExpanded.OnEvent("DoubleClick", SendFromExpanded)
+    BtnExpSend.OnEvent("Click", SendFromExpanded)
+    BtnExpClose.OnEvent("Click", CloseExpandedFakeList)
+    ExpandedFakeGui.OnEvent("Close", CloseExpandedFakeList)
+    ExpandedFakeGui.OnEvent("Size", ResizeExpandedFakeList)
+
+    ExpandedFakeGui.Show("w900 h538")
+    RenderExpandedList()
+
+    RenderExpandedList(*) {
+        q    := StrLower(Trim(EdtExpSearch.Value))
+        mode := DdlExpSearchBy.Value
+        expIndices := []
+
+        LvExpanded.Opt("-Redraw")
+        LvExpanded.Delete()
+
+        for idx, item in AllFakePresets {
+            if (q != "") {
+                hay := (mode = 2) ? StrLower(item[1])
+                     : (mode = 3) ? StrLower(item[2])
+                     : (mode = 4) ? StrLower(item[3])
+                     : StrLower(item[1] " " item[2] " " item[3])
+                if !InStr(hay, q)
+                    continue
+            }
+            expIndices.Push(idx)
+            LvExpanded.Add(, item[1], item[2], StrReplace(item[3], "`n", " "), item[6] ? "Built-in" : "Custom")
+        }
+
+        LvExpanded.Opt("+Redraw")
+    }
+
+    SelectInExpanded(LV, row) {
+        if (row > 0 && row <= expIndices.Length)
+            LoadFakeItemIntoFields(expIndices[row])
+    }
+
+    SendFromExpanded(*) {
+        row := LvExpanded.GetNext(0)
+        if (row = 0 || row > expIndices.Length) {
+            MsgBox("Select an error from the list first.", "Nothing Selected", "Icon!")
+            return
+        }
+        LoadFakeItemIntoFields(expIndices[row])
+        SendCurrentFakeError()
+    }
+
+    ResizeExpandedFakeList(thisGui, minMax, w, h) {
+        if (minMax = -1)
+            return
+        LvExpanded.Move(14, 48, w - 28, h - 108)
+        BtnExpSend.Move(14, h - 50, 240, 38)
+        BtnExpClose.Move(w - 134, h - 50, 120, 38)
+    }
+
+    CloseExpandedFakeList(*) {
+        if IsObject(ExpandedFakeGui) {
+            ExpandedFakeGui.Destroy()
+            ExpandedFakeGui := ""
+        }
+    }
 }
 
 ToggleVMUnfreezeButton(*) {
@@ -4276,7 +4431,6 @@ UpdateWallpaperPreview(*) {
         }
     }
 }
-
 
 GetWallpaperDimensions(dir, fileName) {
     try {
@@ -4437,4 +4591,5 @@ ClearScambaitLogs(*) {
     try FileDelete(HoneypotLogFile)
     EdtScambaitLog.Value := "--- Log Cleared ---`r`n"
 }
+
 
