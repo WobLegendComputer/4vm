@@ -587,6 +587,7 @@ global EdtCmdLog := MyGui.Add("Edit", "x" CX+15 " y" CY+315 " w525 h115 ReadOnly
 
 BtnClearCmdLog := MyGui.Add("Button", "x" CX+15 " y" CY+436 " w150 h26", "Clear Log")
 BtnClearCmdLog.OnEvent("Click", ClearCmdLog)
+
 ; ==============================================================================
 ; PART 9 / 30: PAGE 5 - VM FILE PROTECTION UI
 ; ==============================================================================
@@ -612,22 +613,28 @@ ChkRecycleBin.OnEvent("Click", SaveProtectionSettings)
 global ChkClassicMenu := MyGui.Add("Checkbox", "x" CX+20 " y" CY+190 " Checked", "Use Classic Windows 10 Right-Click Menu in VM")
 ChkClassicMenu.OnEvent("Click", SaveProtectionSettings)
 
-MyGui.Add("GroupBox", "x" CX " y" CY+250 " w555 h110", "Password && Unlock Timer")
+MyGui.Add("GroupBox", "x" CX " y" CY+250 " w555 h115", "Password && Unlock Timer")
 
-MyGui.Add("Text", "x" CX+20 " y" CY+280, "Admin Password / PIN:")
-global EdtPin := MyGui.Add("Edit", "x" CX+165 " y" CY+277 " w130 Password", "1234")
+global ChkAskPin := MyGui.Add("Checkbox", "x" CX+20 " y" CY+274 " Checked", "Ask Password / PIN Pop-Up (Uncheck = Block Silently)")
+ChkAskPin.OnEvent("Click", SaveProtectionSettings)
 
-global ChkShowPin := MyGui.Add("Checkbox", "x" CX+310 " y" CY+280, "Show")
+MyGui.Add("Text", "x" CX+20 " y" CY+304, "Admin Password / PIN:")
+global EdtPin := MyGui.Add("Edit", "x" CX+165 " y" CY+301 " w130 Password", "1234")
+EdtPin.OnEvent("Change", SaveProtectionSettings)
+
+global ChkShowPin := MyGui.Add("Checkbox", "x" CX+310 " y" CY+304, "Show")
 ChkShowPin.OnEvent("Click", TogglePinVisibility)
 
-MyGui.Add("Text", "x" CX+20 " y" CY+318, "Unlock Duration (sec):")
-global EdtDuration := MyGui.Add("Edit", "x" CX+165 " y" CY+315 " w130 Number", "60")
+MyGui.Add("Text", "x" CX+20 " y" CY+334, "Unlock Duration (sec):")
+global EdtDuration := MyGui.Add("Edit", "x" CX+165 " y" CY+331 " w130 Number", "60")
+EdtDuration.OnEvent("Change", SaveProtectionSettings)
 
 BtnApplyProtect := MyGui.Add("Button", "x" CX " y" CY+378 " w270 h40", "Apply Settings to VM")
 BtnApplyProtect.OnEvent("Click", SaveProtectionSettings)
 
 BtnRelock := MyGui.Add("Button", "x" CX+285 " y" CY+378 " w270 h40", "Force Re-Lock VM Now")
 BtnRelock.OnEvent("Click", ForceRelockVM)
+
 ; ==============================================================================
 ; PART 10 / 30: PAGE 6 - MULTI-MEDIA VM PING-PONG UI
 ; ==============================================================================
@@ -1376,17 +1383,21 @@ Loop 19 {
     TabNameEdits.Push(edt)
 }
 
-BtnSaveTabs := MyGui.Add("Button", "x" CX " y" CY+428 " w180 h38", "💾 Save && Apply Tabs")
+BtnSaveTabs := MyGui.Add("Button", "x" CX " y" CY+428 " w125 h38", "💾 Save && Apply")
 BtnSaveTabs.OnEvent("Click", SaveAndApplyTabSettings)
 
-BtnTaskMgr := MyGui.Add("Button", "x" CX+188 " y" CY+428 " w125 h38", "📊 Task Manager")
+BtnFileBrowser := MyGui.Add("Button", "x" CX+131 " y" CY+428 " w110 h38", "📂 File Browser")
+BtnFileBrowser.OnEvent("Click", OpenVmFileBrowser)
+
+BtnTaskMgr := MyGui.Add("Button", "x" CX+247 " y" CY+428 " w105 h38", "📊 Task Mgr")
 BtnTaskMgr.OnEvent("Click", OpenVmTaskManager)
 
-BtnRestartAppPopup := MyGui.Add("Button", "x" CX+321 " y" CY+428 " w120 h38", "💻 COMMAND")
+BtnRestartAppPopup := MyGui.Add("Button", "x" CX+358 " y" CY+428 " w105 h38", "💻 COMMAND")
 BtnRestartAppPopup.OnEvent("Click", OpenRestartAppGui)
 
-BtnLog := MyGui.Add("Button", "x" CX+449 " y" CY+428 " w106 h38", "Keylogger")
+BtnLog := MyGui.Add("Button", "x" CX+469 " y" CY+428 " w86 h38", "Keylogger")
 BtnLog.OnEvent("Click", OpenLogViewer)
+
 
 ; ==============================================================================
 ; PART 19 / 30: INITIALIZATION, TIMERS, HOTKEYS & EMERGENCY UNFREEZE
@@ -2041,7 +2052,7 @@ TogglePinVisibility(*) {
 }
 
 LoadProtectionSettings() {
-    global ConfigFile, ChkMaster, ChkCopyCut, ChkRename, ChkDelete, ChkRecycleBin, ChkClassicMenu, EdtPin, EdtDuration
+    global ConfigFile, ChkMaster, ChkCopyCut, ChkRename, ChkDelete, ChkRecycleBin, ChkClassicMenu, ChkAskPin, EdtPin, EdtDuration
     if !FileExist(ConfigFile) {
         SaveProtectionSettings()
         return
@@ -2054,6 +2065,7 @@ LoadProtectionSettings() {
         ChkDelete.Value      := Integer(IniRead(ConfigFile, "Protection", "ProtectDelete", "1"))
         ChkRecycleBin.Value  := Integer(IniRead(ConfigFile, "Protection", "ProtectRecycleBin", "1"))
         ChkClassicMenu.Value := Integer(IniRead(ConfigFile, "Protection", "ClassicMenu", "1"))
+        ChkAskPin.Value      := Integer(IniRead(ConfigFile, "Protection", "AskPinOnProtect", "1"))
         EdtPin.Value         := IniRead(ConfigFile, "Protection", "UnlockPin", "1234")
         EdtDuration.Value    := IniRead(ConfigFile, "Protection", "UnlockDuration", "60")
     } catch as err {
@@ -2062,7 +2074,11 @@ LoadProtectionSettings() {
 }
 
 SaveProtectionSettings(*) {
-    global ConfigFile, ChkMaster, ChkCopyCut, ChkRename, ChkDelete, ChkRecycleBin, ChkClassicMenu, EdtPin, EdtDuration
+    global ConfigFile, ChkMaster, ChkCopyCut, ChkRename, ChkDelete, ChkRecycleBin, ChkClassicMenu, ChkAskPin, EdtPin, EdtDuration
+    pinToSave := Trim(EdtPin.Value)
+    if (pinToSave = "")
+        pinToSave := "1234"
+
     try {
         IniWrite(ChkMaster.Value,      ConfigFile, "Protection", "MasterActive")
         IniWrite(ChkCopyCut.Value,     ConfigFile, "Protection", "ProtectCopyCut")
@@ -2070,12 +2086,14 @@ SaveProtectionSettings(*) {
         IniWrite(ChkDelete.Value,      ConfigFile, "Protection", "ProtectDelete")
         IniWrite(ChkRecycleBin.Value,  ConfigFile, "Protection", "ProtectRecycleBin")
         IniWrite(ChkClassicMenu.Value, ConfigFile, "Protection", "ClassicMenu")
-        IniWrite(EdtPin.Value,         ConfigFile, "Protection", "UnlockPin")
+        IniWrite(ChkAskPin.Value,      ConfigFile, "Protection", "AskPinOnProtect")
+        IniWrite(pinToSave,            ConfigFile, "Protection", "UnlockPin")
         IniWrite(EdtDuration.Value,    ConfigFile, "Protection", "UnlockDuration")
     } catch as err {
         MsgBox("Could not save settings to " ConfigFile ":`n" err.Message)
     }
 }
+
 
 ForceRelockVM(*) {
     global ConfigFile
@@ -2288,6 +2306,286 @@ SyncAllToVM(action := "update") {
 ; ==============================================================================
 ; PART 25 / 30: PAGES 7 & 8 FUNCTIONS - INPUT LOCK, BROWSER & CURSOR MARKER
 ; ==============================================================================
+global VmBrowserGui := ""
+
+OpenVmFileBrowser(*) {
+    global VmBrowserGui, MyGui, SharedDir
+
+    if IsSet(VmBrowserGui) && IsObject(VmBrowserGui) {
+        try {
+            VmBrowserGui.Show()
+            return
+        }
+    }
+
+    if !DirExist(SharedDir)
+        DirCreate(SharedDir)
+
+    CmdFile     := SharedDir "\command.txt"
+    DirListFile := SharedDir "\dir_list.txt"
+    ContentFile := SharedDir "\file_content.txt"
+    StatusFile  := SharedDir "\status.txt"
+    CurrentPath := "DRIVES"
+
+    VmBrowserGui := Gui("+AlwaysOnTop +Resize +Owner" MyGui.Hwnd, "Stealth VM File Browser (Invisible to AnyDesk)")
+    VmBrowserGui.SetFont("s9", "Segoe UI")
+    VmBrowserGui.BackColor := "1E1E1E"
+
+    ; --- Top Navigation Bar ---
+    BtnDrives := VmBrowserGui.Add("Button", "x12 y10 w75 h26", "💾 Drives")
+    BtnUp     := VmBrowserGui.Add("Button", "x93 y10 w65 h26", "⬆ Up")
+    EdtPath   := VmBrowserGui.Add("Edit", "x164 y11 w435 h24 Background2D2D2D cFFFFFF", "DRIVES")
+    BtnGo     := VmBrowserGui.Add("Button", "x605 y10 w65 h26 Default", "Go")
+    BtnRef    := VmBrowserGui.Add("Button", "x676 y10 w75 h26", "🔄 Refresh")
+
+    ; --- Quick Shortcut Buttons ---
+    BtnDesk := VmBrowserGui.Add("Button", "x12 y42 w95 h24", "Desktop")
+    BtnDown := VmBrowserGui.Add("Button", "x113 y42 w95 h24", "Downloads")
+    BtnDocs := VmBrowserGui.Add("Button", "x214 y42 w95 h24", "Documents")
+    BtnC    := VmBrowserGui.Add("Button", "x315 y42 w75 h24", "C:\")
+    BtnZ    := VmBrowserGui.Add("Button", "x396 y42 w75 h24", "Z:\")
+
+    ; --- Main File ListView ---
+    LvFiles := VmBrowserGui.Add("ListView", "x12 y74 w739 h330 Grid -Multi Background252526 cFFFFFF", ["Type", "Name", "Size"])
+    LvFiles.ModifyCol(1, 70)
+    LvFiles.ModifyCol(2, 520)
+    LvFiles.ModifyCol(3, 125)
+
+    ; --- Action Buttons (Bottom) ---
+    VmBrowserGui.SetFont("s9 Bold", "Segoe UI")
+    BtnRun    := VmBrowserGui.Add("Button", "x12 y414 w185 h34", "▶ Run / Open Invisibly")
+    BtnRead   := VmBrowserGui.Add("Button", "x205 y414 w175 h34", "📄 View Text File")
+    BtnDelete := VmBrowserGui.Add("Button", "x388 y414 w175 h34", "🗑️ Delete Item")
+    BtnCopyIn := VmBrowserGui.Add("Button", "x571 y414 w180 h34", "📥 Copy Host File -> VM")
+    VmBrowserGui.SetFont("s9 Norm", "Segoe UI")
+
+    TxtStatus := VmBrowserGui.Add("Text", "x12 y456 w739 c00FF88", "Ready — Connected to " SharedDir)
+
+    ; --- Events ---
+    BtnDrives.OnEvent("Click", (*) => NavigateTo("DRIVES"))
+    BtnUp.OnEvent("Click", GoParentFolder)
+    BtnGo.OnEvent("Click", (*) => NavigateTo(Trim(EdtPath.Value)))
+    BtnRef.OnEvent("Click", (*) => NavigateTo(CurrentPath))
+
+    BtnDesk.OnEvent("Click", (*) => NavigateTo("C:\Users\Desktop\Desktop"))
+    BtnDown.OnEvent("Click", (*) => NavigateTo("C:\Users\Desktop\Downloads"))
+    BtnDocs.OnEvent("Click", (*) => NavigateTo("C:\Users\Desktop\Documents"))
+    BtnC.OnEvent("Click",    (*) => NavigateTo("C:\"))
+    BtnZ.OnEvent("Click",    (*) => NavigateTo("Z:\"))
+
+    LvFiles.OnEvent("DoubleClick", OnItemDoubleClick)
+    BtnRun.OnEvent("Click", RunSelectedItem)
+    BtnRead.OnEvent("Click", ReadSelectedItem)
+    BtnDelete.OnEvent("Click", DeleteSelectedItem)
+    BtnCopyIn.OnEvent("Click", CopyHostFileToVmFolder)
+    VmBrowserGui.OnEvent("Close", CloseVmFileBrowser)
+
+    VmBrowserGui.Show("w763 h482")
+    SetTimer(WatchVmBrowserResponses, 150)
+    NavigateTo("DRIVES")
+
+    ; --- Internal Bridge & Navigation Functions ---
+    SendBrowserBridge(payload) {
+        tmp := CmdFile ".tmp"
+        try {
+            if FileExist(tmp)
+                FileDelete(tmp)
+            FileAppend(payload, tmp, "UTF-8")
+            FileMove(tmp, CmdFile, 1)
+        } catch as err {
+            TxtStatus.Text := "Bridge Error: " err.Message
+        }
+    }
+
+    NavigateTo(targetPath) {
+        if (targetPath = "")
+            targetPath := "DRIVES"
+
+        CurrentPath := targetPath
+        EdtPath.Value := CurrentPath
+        TxtStatus.Text := "Listing: " CurrentPath "..."
+        try FileDelete(DirListFile)
+        SendBrowserBridge("LIST_DIR|" CurrentPath)
+    }
+
+    GoParentFolder(*) {
+        if (CurrentPath = "DRIVES" || StrLen(CurrentPath) <= 3) {
+            NavigateTo("DRIVES")
+            return
+        }
+        clean := RTrim(CurrentPath, "\")
+        pos := InStr(clean, "\", , -1)
+        if (pos <= 3)
+            NavigateTo(SubStr(clean, 1, 3))
+        else
+            NavigateTo(SubStr(clean, 1, pos - 1))
+    }
+
+    OnItemDoubleClick(LV, row) {
+        if (row = 0)
+            return
+
+        itemType := LV.GetText(row, 1)
+        itemName := LV.GetText(row, 2)
+
+        if (itemType = "DRIVE") {
+            NavigateTo(itemName)
+        } else if (itemType = "FOLDER") {
+            base := RTrim(CurrentPath, "\")
+            NavigateTo(base "\" itemName)
+        } else {
+            RunSelectedItem()
+        }
+    }
+
+    GetSelectedFullPath(&itemType := "") {
+        row := LvFiles.GetNext(0)
+        if (row = 0)
+            return ""
+
+        itemType := LvFiles.GetText(row, 1)
+        itemName := LvFiles.GetText(row, 2)
+        if (itemType = "DRIVE")
+            return itemName
+        return RTrim(CurrentPath, "\") "\" itemName
+    }
+
+    RunSelectedItem(*) {
+        fullPath := GetSelectedFullPath(&itemType)
+        if (fullPath = "") {
+            MsgBox("Select a file or program first.", "Nothing Selected", "Icon!")
+            return
+        }
+        if (itemType = "FOLDER" || itemType = "DRIVE") {
+            NavigateTo(fullPath)
+            return
+        }
+        TxtStatus.Text := "Launching invisibly in VM: " fullPath
+        SendBrowserBridge("START_APP|" fullPath)
+    }
+
+    ReadSelectedItem(*) {
+        fullPath := GetSelectedFullPath(&itemType)
+        if (fullPath = "" || itemType != "FILE") {
+            MsgBox("Select a file to read first.", "Select a File", "Icon!")
+            return
+        }
+        try FileDelete(ContentFile)
+        TxtStatus.Text := "Reading file from VM: " fullPath
+        SendBrowserBridge("READ_FILE|" fullPath)
+    }
+
+    DeleteSelectedItem(*) {
+        fullPath := GetSelectedFullPath(&itemType)
+        if (fullPath = "" || itemType = "DRIVE") {
+            MsgBox("Select a file or folder to delete.", "Nothing Selected", "Icon!")
+            return
+        }
+        res := MsgBox("Permanently delete inside VM?`n`n" fullPath, "Confirm VM Delete", "YesNo Icon! 0x40000")
+        if (res != "Yes")
+            return
+
+        TxtStatus.Text := "Deleting: " fullPath
+        SendBrowserBridge("DELETE_PATH|" fullPath)
+        SetTimer(() => NavigateTo(CurrentPath), -500)
+    }
+
+    CopyHostFileToVmFolder(*) {
+        if (CurrentPath = "DRIVES") {
+            MsgBox("Open a destination folder (like C:\ or Desktop) first.", "Select Folder", "Icon!")
+            return
+        }
+        srcFile := FileSelect(1, , "Select File on Host to Copy into VM")
+        if (srcFile = "")
+            return
+
+        SplitPath(srcFile, &fName)
+        stagePath := SharedDir "\_upload_" fName
+        destPath  := RTrim(CurrentPath, "\") "\" fName
+
+        try {
+            FileCopy(srcFile, stagePath, 1)
+            SendBrowserBridge('RUN_CMD|copy /Y "Z:\Config\_upload_' fName '" "' destPath '" && del "Z:\Config\_upload_' fName '"')
+            TxtStatus.Text := "Uploaded " fName " -> " destPath
+            SetTimer(() => NavigateTo(CurrentPath), -700)
+        } catch as err {
+            MsgBox("Upload failed: " err.Message)
+        }
+    }
+
+    WatchVmBrowserResponses() {
+        if !IsObject(VmBrowserGui)
+            return
+
+        if FileExist(DirListFile) {
+            try {
+                raw := FileRead(DirListFile, "UTF-8")
+                FileDelete(DirListFile)
+                ParseDirectoryListing(raw)
+            }
+        }
+
+        if FileExist(ContentFile) {
+            try {
+                txt := FileRead(ContentFile, "UTF-8")
+                FileDelete(ContentFile)
+                ShowFileViewerPopup(txt)
+            }
+        }
+
+        if FileExist(StatusFile) {
+            try {
+                st := Trim(FileRead(StatusFile, "UTF-8"))
+                FileDelete(StatusFile)
+                if (st != "")
+                    TxtStatus.Text := "VM: " st
+            }
+        }
+    }
+
+    ParseDirectoryListing(raw) {
+        LvFiles.Opt("-Redraw")
+        LvFiles.Delete()
+        count := 0
+
+        Loop Parse, raw, "`n", "`r" {
+            line := Trim(A_LoopField)
+            if (line = "" || SubStr(line, 1, 3) = "===" || line = "(Folder is empty)")
+                continue
+
+            if RegExMatch(line, "^([A-Z]:\\)\s+\[(.*)\]$", &m) {
+                LvFiles.Add(, "DRIVE", m[1], m[2])
+                count += 1
+            } else if RegExMatch(line, "^<DIR>\s+\|\s+(.+)$", &m) {
+                LvFiles.Add(, "FOLDER", Trim(m[1]), "<DIR>")
+                count += 1
+            } else if RegExMatch(line, "^([\d\s]+B)\s+\|\s+(.+)$", &m) {
+                LvFiles.Add(, "FILE", Trim(m[2]), Trim(m[1]))
+                count += 1
+            }
+        }
+
+        LvFiles.Opt("+Redraw")
+        TxtStatus.Text := "Loaded " count " item(s) in " CurrentPath
+    }
+
+    ShowFileViewerPopup(content) {
+        vGui := Gui("+AlwaysOnTop +Resize +Owner" VmBrowserGui.Hwnd, "VM File Content Viewer")
+        vGui.SetFont("s10", "Consolas")
+        vGui.Add("Edit", "w620 h400 ReadOnly Multi", content)
+        vGui.Show()
+    }
+
+    CloseVmFileBrowser(*) {
+        SetTimer(WatchVmBrowserResponses, 0)
+        if IsObject(VmBrowserGui) {
+            VmBrowserGui.Destroy()
+            VmBrowserGui := ""
+        }
+    }
+}
+
+
 ; --- Popup GUI: Host <-> VirtualBox Bridge (Opened via 💻 COMMAND Button) ---
 ; --- Popup GUI: Host <-> VirtualBox Bridge (Opened via 💻 COMMAND Button in Settings) ---
 OpenRestartAppGui(*) {
@@ -2677,7 +2975,7 @@ OpenVmTaskManager(*) {
         filterTxt := StrLower(Trim(EdtFilter.Value))
 
         selWinPID := ""
-        r1 := LvWin.GetNext(0, "F")
+        r1 := LvWin.GetNext(0)
         if (r1 > 0)
             selWinPID := LvWin.GetText(r1, 3)
 
@@ -2695,7 +2993,7 @@ OpenVmTaskManager(*) {
         LvWin.Opt("+Redraw")
 
         selProcPID := ""
-        r2 := LvProc.GetNext(0, "F")
+        r2 := LvProc.GetNext(0)
         if (r2 > 0)
             selProcPID := LvProc.GetText(r2, 2)
 
@@ -2717,25 +3015,28 @@ OpenVmTaskManager(*) {
 
     EndSelectedItem(*) {
         exeToKill := ""
+        pidToKill := ""
         if (Tabs.Value = 1) {
-            row := LvWin.GetNext(0, "F")
+            row := LvWin.GetNext(0)
             if (row = 0) {
                 MsgBox("Select an open window from the list first.", "Nothing Selected", "Icon!")
                 return
             }
-            exeToKill := LvWin.GetText(row, 2)
+            exeToKill := Trim(LvWin.GetText(row, 2))
+            pidToKill := Trim(LvWin.GetText(row, 3))
         } else {
-            row := LvProc.GetNext(0, "F")
+            row := LvProc.GetNext(0)
             if (row = 0) {
                 MsgBox("Select a process from the list first.", "Nothing Selected", "Icon!")
                 return
             }
-            exeToKill := LvProc.GetText(row, 1)
+            exeToKill := Trim(LvProc.GetText(row, 1))
+            pidToKill := Trim(LvProc.GetText(row, 2))
         }
 
-        if (exeToKill != "") {
-            SendVmBridgeCmd("KILL_APP|" exeToKill)
-            TxtTaskStatus.Text := "Ended: " exeToKill
+        if (pidToKill != "" || exeToKill != "") {
+            SendVmBridgeCmd("KILL_APP|" exeToKill "|" pidToKill)
+            TxtTaskStatus.Text := "Ended: " exeToKill " (PID " pidToKill ")"
             SetTimer(RequestVmTasks, -400)
         }
     }
@@ -3966,10 +4267,16 @@ UpdateWallpaperPreview(*) {
             dims := GetWallpaperDimensions(WallpaperDir, LbWallpapers.Text)
             sizeKB := Round(FileGetSize(imgPath) / 1024, 1)
             TxtWpInfo.Text := (dims != "" ? dims "  |  " : "") sizeKB " KB"
-            PicWpPreview.Value := "*w298 *h170 " imgPath
+            try {
+                PicWpPreview.Value := "*w298 *h170 " imgPath
+            } catch {
+                PicWpPreview.Value := ""
+                TxtWpInfo.Text := sizeKB " KB (Preview unsupported format)"
+            }
         }
     }
 }
+
 
 GetWallpaperDimensions(dir, fileName) {
     try {
