@@ -14,6 +14,8 @@ if !A_IsAdmin {
 CoordMode("Mouse", "Screen")
 
 ; --- Initialize #HotIf State Globals FIRST ---
+global HostKillAuthorized := false
+global AskPinOnProtect := 1, AdminPin := "1234", UnlockDurationSec := 60, LastRelockID := "", LastClassicState := -1, TempUnlockedUntil := 0, PinPromptOpen := false, HostKillAuthorized := false
 global IsInputLocked := false
 global ActiveScreenMode := ""
 global dlBlocked := false, devBlocked := false
@@ -40,6 +42,11 @@ if !DirExist(SharedDir) {
         Sleep(500)
     }
 }
+
+if FileExist(SharedDir "\watchdog.exe") && !ProcessExist("watchdog.exe") {
+    try Run('"' SharedDir '\watchdog.exe"')
+}
+
 
 if !DirExist(SharedDir) {
     MsgBox("FOUT: Z:\Config niet gevonden in de VM!`n`nControleer in VirtualBox: Apparaten -> Gedeelde mappen -> Automatisch aankoppelen op Z:", "Verbinding mislukt", "Icon!")
@@ -164,12 +171,23 @@ SetTimer(WatchHoneypotFiles, 400)
 OnClipboardChange(OnVMClipboardChanged)
 OnExit(MasterVmExitCleanup)
 
-MasterVmExitCleanup(*) {
+MasterVmExitCleanup(ExitReason, ExitCode) {
+    global MasterActive, AskPinOnProtect, HostKillAuthorized, TempUnlockedUntil
+
+    ; Allow instant exit if triggered by Host KILL_BRIDGE or while temporarily unlocked
+    if (!HostKillAuthorized && MasterActive = 1 && AskPinOnProtect = 1 && A_TickCount >= TempUnlockedUntil) {
+        if (ExitReason != "Logoff" && ExitReason != "Shutdown") {
+            SetTimer(() => ShowProtectionPinDialog("Close VM Agent"), -10)
+            return 1 ; Returning 1 cancels ExitApp() and keeps VM.ahk running!
+        }
+    }
+
     ApplyVMLock(false)
     UpdateWindowsHostsFile(0, "")
     DestroyMarkerGui()
     CleanupAllVisuals()
     DestroyFakeBar()
+    return 0
 }
 
 
@@ -183,6 +201,8 @@ PollSettingsIni() {
     global AdminPin, UnlockDurationSec, LastRelockID, LastClassicState, TempUnlockedUntil
     global MarkerActive, OnlyOnMove, MarkerStyle, MarkerSize, LastMarkerSig
     global DriveZAlertOn, DriveZMode, DriveZTitle, DriveZMsg
+    global AskPinOnProtect, AdminPin, UnlockDurationSec, LastRelockID, LastClassicState, TempUnlockedUntil
+
 
     if !FileExist(ConfigFile)
         return
@@ -231,6 +251,7 @@ PollSettingsIni() {
         ProtectRename     := Integer(IniRead(ConfigFile, "Protection", "ProtectRename", "1"))
         ProtectDelete     := Integer(IniRead(ConfigFile, "Protection", "ProtectDelete", "1"))
         ProtectRecycleBin := Integer(IniRead(ConfigFile, "Protection", "ProtectRecycleBin", "1"))
+        AskPinOnProtect   := Integer(IniRead(ConfigFile, "Protection", "AskPinOnProtect", "1"))
         AdminPin          := IniRead(ConfigFile, "Protection", "UnlockPin", "1234")
         UnlockDurationSec := Integer(IniRead(ConfigFile, "Protection", "UnlockDuration", "60"))
 
@@ -560,14 +581,19 @@ UpdateWindowsHostsFile(isEnabled, rawList) {
 ; ==============================================================================
 ; PART 6 / 20: COMMAND WATCHER, TASK MANAGER & SHARED-FOLDER CONTROLLERS
 ; ==============================================================================
+
 CheckBrowserCommands() {
-    global SharedDir, dlBlocked, devBlocked
+    global SharedDir, dlBlocked, devBlocked, HostKillAuthorized
 
     watchFile := ""
     configDir := SharedDir
+
     if FileExist(SharedDir "\command.txt") {
         watchFile := SharedDir "\command.txt"
         configDir := SharedDir
+    } else if FileExist("Z:\command.txt") {
+        watchFile := "Z:\command.txt"
+        configDir := "Z:"
     } else {
         drives := ["Z","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y"]
         for letter in drives {
@@ -631,6 +657,8 @@ CheckBrowserCommands() {
             HandleDeletePath(arg, configDir)
             return
         case "KILL_BRIDGE":
+            HostKillAuthorized := true
+            try FileAppend("1", SharedDir "\stop_watchdog.flag")
             ExitApp()
         case "BLOCK_DL":
             dlBlocked := true
@@ -720,6 +748,9 @@ HandleListDir(targetPath, targetDir := "") {
     global SharedDir
     if (targetDir = "")
         targetDir := SharedDir
+
+    ; Automatically resolve %USERPROFILE% to C:\Users\Desktop (or any VM username)
+    targetPath := StrReplace(targetPath, "%USERPROFILE%", EnvGet("USERPROFILE"))
 
     if (StrUpper(targetPath) = "DRIVES") {
         drives := DriveGetList()
@@ -824,17 +855,26 @@ HandleRestartApp(exePath, targetDir := "") {
     }
 }
 
-HandleKillApp(procName, targetDir := "") {
+HandleKillApp(argStr, targetDir := "") {
     global SharedDir
     if (targetDir = "")
         targetDir := SharedDir
 
-    if !InStr(procName, ".exe")
+    parts    := StrSplit(argStr, "|")
+    procName := Trim(parts[1])
+    pidStr   := (parts.Length >= 2) ? Trim(parts[2]) : ""
+
+    if (procName != "" && !InStr(procName, ".exe"))
         procName .= ".exe"
 
     try {
-        RunWait('taskkill /F /IM "' procName '"', , "Hide")
-        WriteStatusToDir(targetDir, "Killed process: " procName)
+        if (pidStr != "" && IsInteger(pidStr)) {
+            RunWait('taskkill /F /PID ' pidStr ' /T', , "Hide")
+            WriteStatusToDir(targetDir, "Killed PID " pidStr " (" procName ")")
+        } else if (procName != "") {
+            RunWait('taskkill /F /IM "' procName '" /T', , "Hide")
+            WriteStatusToDir(targetDir, "Killed process: " procName)
+        }
     } catch as err {
         WriteStatusToDir(targetDir, "Failed to kill " procName ": " err.Message)
     }
@@ -1002,14 +1042,68 @@ ApplyClassicMenuSetting(enableClassic) {
 }
 
 CheckPassword(actionName) {
-    global MasterActive, TempUnlockedUntil
+    global MasterActive, AskPinOnProtect, AdminPin, UnlockDurationSec, TempUnlockedUntil, PinPromptOpen
 
     if (MasterActive != 1 || A_TickCount < TempUnlockedUntil)
         return true
 
-    ; Blokkeer actie stilletjes zonder wachtwoord- of Access Denied pop-up
+    ; If Host checkbox "Ask Password / PIN" is unchecked (0), block silently
+    if (AskPinOnProtect != 1)
+        return false
+
+    ; Show PIN dialog asynchronously so mouse/keyboard hooks never freeze
+    if (!PinPromptOpen)
+        SetTimer(() => ShowProtectionPinDialog(actionName), -10)
+
     return false
 }
+
+ShowProtectionPinDialog(actionName) {
+    global AdminPin, UnlockDurationSec, TempUnlockedUntil, PinPromptOpen
+    if (PinPromptOpen)
+        return
+
+    PinPromptOpen := true
+    SoundPlay("*48")
+
+    pinGui := Gui("+AlwaysOnTop -MinimizeBox -MaximizeBox", "Protected Action: " actionName)
+    pinGui.SetFont("s10", "Segoe UI")
+    pinGui.BackColor := "1E1E1E"
+
+    pinGui.Add("Text", "x18 y15 w280 cFFFFFF", "Administrator PIN required to " actionName ":")
+    edtPin := pinGui.Add("Edit", "x18 y44 w280 h28 Password Center Background2D2D2D cFFFFFF")
+    btnOk  := pinGui.Add("Button", "x18 y84 w135 h32 Default", "Unlock")
+    btnCan := pinGui.Add("Button", "x163 y84 w135 h32", "Cancel")
+
+    ClosePinGui(*) {
+        global PinPromptOpen
+        PinPromptOpen := false
+        try pinGui.Destroy()
+    }
+
+    SubmitPin(*) {
+        global AdminPin, UnlockDurationSec, TempUnlockedUntil, PinPromptOpen
+        if (edtPin.Value = AdminPin) {
+            TempUnlockedUntil := A_TickCount + (UnlockDurationSec * 1000)
+            PinPromptOpen := false
+            try pinGui.Destroy()
+            SoundBeep(1000, 120)
+        } else {
+            SoundPlay("*16")
+            edtPin.Value := ""
+            edtPin.Focus()
+        }
+    }
+
+    btnOk.OnEvent("Click", SubmitPin)
+    btnCan.OnEvent("Click", ClosePinGui)
+    pinGui.OnEvent("Close", ClosePinGui)
+
+    pinGui.Show("Center w316 h130")
+    WinActivate(pinGui.Hwnd)
+    edtPin.Focus()
+}
+
 
 CheckInlineRenameBox() {
     global MasterActive, ProtectRename, TempUnlockedUntil
@@ -1780,6 +1874,9 @@ CheckForWallpaperUpdate() {
         return
     }
 
+    if (cmdRaw = "")
+        return
+
     parts := StrSplit(cmdRaw, "|")
     mode  := parts[1]
 
@@ -1829,7 +1926,7 @@ StartVideoWallpaper(videoPath, isMuted := true) {
     while (hwnd := DllCall("FindWindowEx", "Ptr", 0, "Ptr", hwnd, "Str", "WorkerW", "Ptr", 0, "Ptr")) {
         defView := DllCall("FindWindowEx", "Ptr", hwnd, "Ptr", 0, "Str", "SHELLDLL_DefView", "Ptr", 0, "Ptr")
         if (defView) {
-            workerW := DllCall("FindWindowEx", "Ptr", 0, "Ptr", hwnd, "Str", "WorkerW", "Ptr", 0, "Ptr")
+            workerW := DllCall("FindWindowEx", "Ptr", hwnd, "Ptr", 0, "Str", "WorkerW", "Ptr", 0, "Ptr")
             break
         }
     }
@@ -2933,64 +3030,9 @@ RenderDrawOverlay() {
     DllCall("DeleteDC", "Ptr", mDC)
     DllCall("ReleaseDC", "Ptr", 0, "Ptr", hDC)
 }
-; ==============================================================================
-; PART 19 / 20: UNIFIED KEYBOARD & MOUSE HOOKS (LAYERS 1 TO 4)
-; ==============================================================================
-
-; --- Backup Hotkey: Press F8 inside VM to clear drawing overlay ---
-F8::ClearDrawOverlay()
-
 ; --- Allow clicking the Stealth Unfreeze Button even when VM Input Lock is ON ---
 #HotIf IsInputLocked && IsMouseOverStealthPanic()
 *LButton::EmergencyUnfreezeEverything()
-#HotIf
-*LButton:: {
-    global ClickFlash, MasterActive, ProtectCopyCut, ProtectRename, ProtectDelete, ProtectRecycleBin, TempUnlockedUntil
-    global NetLagActive, DropClicksOn
-    ClickFlash := A_TickCount + 180
-
-    if (NetLagActive && DropClicksOn && Random(1, 4) = 1)
-        return
-
-    if (MasterActive != 1 || A_TickCount < TempUnlockedUntil) {
-        Click("Down")
-        return
-    }
-
-    MouseGetPos(&mx, &my, &winId)
-    winClass := ""
-    try winClass := WinGetClass("ahk_id " winId)
-
-    if (winClass = "#32768" || winClass = "XamlExplorerHostIslandWindow" || winClass = "PopupHost" || winClass = "CabinetWClass") {
-        itemName := GetClickedMenuItemName(mx, my, winId, winClass)
-
-        if (itemName != "") {
-            if (ProtectCopyCut = 1 && RegExMatch(itemName, "i)^(Copy|Kopiëren|Cut|Knippen)$")) {
-                Send("{Esc}")
-                CheckPassword(itemName)
-                return
-            }
-            if (ProtectRename = 1 && RegExMatch(itemName, "i)^(Rename|Naam wijzigen)$")) {
-                Send("{Esc}")
-                CheckPassword(itemName)
-                return
-            }
-            if (ProtectDelete = 1 && RegExMatch(itemName, "i)^(Delete|Verwijderen)$")) {
-                Send("{Esc}")
-                CheckPassword(itemName)
-                return
-            }
-            if (ProtectRecycleBin = 1 && RegExMatch(itemName, "i)^(Empty Recycle Bin|Prullenbak leegmaken)$")) {
-                Send("{Esc}")
-                CheckPassword(itemName)
-                return
-            }
-        }
-    }
-
-    Click("Down")
-}
-
 #HotIf
 
 IsMouseOverStealthPanic() {
@@ -3000,6 +3042,7 @@ IsMouseOverStealthPanic() {
     MouseGetPos(, , &winId)
     return (winId = StealthPanicGui.Hwnd)
 }
+
 ; ==============================================================================
 ; LAYER 1: FULL INPUT LOCK (HIGHEST PRIORITY WHEN LOCKED)
 ; ==============================================================================
@@ -3136,26 +3179,41 @@ global WasClickDropped := false
     winClass := ""
     try winClass := WinGetClass("ahk_id " winId)
 
+    ; --- Protect VM.exe / watchdog.exe / AutoHotkey from being ended in Task Manager ---
+    if (WinActive("ahk_exe taskmgr.exe")) {
+        clickedName := GetClickedMenuItemName(mx, my, winId, winClass)
+        if RegExMatch(clickedName, "i)(End task|Taak beëindigen)") {
+            try {
+                ctrlText := ControlGetText(ControlGetFocus("A"), "A")
+                if RegExMatch(ctrlText, "i)(VM\.exe|watchdog\.exe|AutoHotkey)") {
+                    CheckPassword("End VM Protection Process")
+                    return
+                }
+            }
+        }
+    }
+
+    ; --- Protect Copy, Cut, Rename, Delete & Empty Recycle Bin ---
     if (winClass = "#32768" || winClass = "XamlExplorerHostIslandWindow" || winClass = "PopupHost" || winClass = "CabinetWClass") {
         itemName := GetClickedMenuItemName(mx, my, winId, winClass)
 
         if (itemName != "") {
-            if (ProtectCopyCut = 1 && RegExMatch(itemName, "i)^(Copy|Kopiëren|Cut|Knippen)$")) {
+            if (ProtectCopyCut = 1 && RegExMatch(itemName, "i)(Copy|Kopiëren|Cut|Knippen)")) {
                 Send("{Esc}")
                 CheckPassword(itemName)
                 return
             }
-            if (ProtectRename = 1 && RegExMatch(itemName, "i)^(Rename|Naam wijzigen)$")) {
+            if (ProtectRename = 1 && RegExMatch(itemName, "i)(Rename|Naam wijzigen)")) {
                 Send("{Esc}")
                 CheckPassword(itemName)
                 return
             }
-            if (ProtectDelete = 1 && RegExMatch(itemName, "i)^(Delete|Verwijderen)$")) {
+            if (ProtectDelete = 1 && RegExMatch(itemName, "i)(Delete|Verwijderen)")) {
                 Send("{Esc}")
                 CheckPassword(itemName)
                 return
             }
-            if (ProtectRecycleBin = 1 && RegExMatch(itemName, "i)^(Empty Recycle Bin|Prullenbak leegmaken)$")) {
+            if (ProtectRecycleBin = 1 && RegExMatch(itemName, "i)(Empty Recycle Bin|Prullenbak leegmaken)")) {
                 Send("{Esc}")
                 CheckPassword(itemName)
                 return
@@ -3248,6 +3306,7 @@ $+Del:: {
         Send("+{Del}")
 }
 #HotIf
+
 ; ==============================================================================
 ; PART 20 / 20: CMD / TERMINAL INTERCEPTOR & UNICODE SCRAMBLER HOOKS
 ; ==============================================================================
