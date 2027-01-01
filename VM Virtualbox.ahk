@@ -168,6 +168,19 @@ SetTimer(WatchForFakeErrors, 250)
 SetTimer(PollScambaitIni, 300)
 SetTimer(WatchHoneypotFiles, 400)
 
+; --- Menu Setting & Window Grey-Out Globals & Hook ---
+global DisableClose := 0, DisableMax := 0, DisableMin := 0, DisableSysMenu := 0
+global DisableAppRightClick := 0, HideDesktopIcons := 0, HideTaskbar := 0, TargetExe := ""
+global GreyView := 0, GreySort := 0, GreyRefresh := 0, GreyNew := 0, GreyExpBg := 0
+global GreyNewBg := 0, GreyDisplay := 0, GreyPersonal := 0, GreyTerminal := 0, GreyMoreOpts := 0
+
+global MenuHookProc := CallbackCreate(OnMenuPopupStart, "Fast", 7)
+global hMenuHook := DllCall("SetWinEventHook", "UInt", 0x0006, "UInt", 0x0006,
+    "Ptr", 0, "Ptr", MenuHookProc, "UInt", 0, "UInt", 0, "UInt", 0x0000, "Ptr")
+
+SetTimer(EnforceMenuAndWindowRules, 500)
+
+
 OnClipboardChange(OnVMClipboardChanged)
 OnExit(MasterVmExitCleanup)
 
@@ -187,6 +200,17 @@ MasterVmExitCleanup(ExitReason, ExitCode) {
     DestroyMarkerGui()
     CleanupAllVisuals()
     DestroyFakeBar()
+        DisableClose := 0, DisableMax := 0, DisableMin := 0, DisableSysMenu := 0
+    DisableAppRightClick := 0, HideDesktopIcons := 0, HideTaskbar := 0
+    GreyView := 0, GreySort := 0, GreyRefresh := 0, GreyNew := 0, GreyExpBg := 0
+    GreyNewBg := 0, GreyDisplay := 0, GreyPersonal := 0, GreyTerminal := 0, GreyMoreOpts := 0
+    SetTaskbarVisibility(true)
+    SetDesktopIconsVisibility(true)
+    for key in ["DisableClose", "DisableMax", "DisableMin", "DisableSysMenu", "DisableAppRightClick", "HideDesktopIcons", "HideTaskbar"]
+        try IniWrite("0", ConfigFile, "Restrictions", key)
+    for key in ["GreyView", "GreySort", "GreyRefresh", "GreyNew", "GreyExpBg", "GreyNewBg", "GreyDisplay", "GreyPersonal", "GreyTerminal", "GreyMoreOpts"]
+        try IniWrite("0", ConfigFile, "DesktopMenu", key)
+
     return 0
 }
 
@@ -401,6 +425,17 @@ EmergencyUnfreezeEverything(*) {
 
     ; 7. Close Kiosk Edge Windows & Confirm with Double Beep
     try Run("taskkill /F /IM msedge.exe", , "Hide")
+        DisableClose := 0, DisableMax := 0, DisableMin := 0, DisableSysMenu := 0
+    DisableAppRightClick := 0, HideDesktopIcons := 0, HideTaskbar := 0
+    GreyView := 0, GreySort := 0, GreyRefresh := 0, GreyNew := 0, GreyExpBg := 0
+    GreyNewBg := 0, GreyDisplay := 0, GreyPersonal := 0, GreyTerminal := 0, GreyMoreOpts := 0
+    SetTaskbarVisibility(true)
+    SetDesktopIconsVisibility(true)
+    for key in ["DisableClose", "DisableMax", "DisableMin", "DisableSysMenu", "DisableAppRightClick", "HideDesktopIcons", "HideTaskbar"]
+        try IniWrite("0", ConfigFile, "Restrictions", key)
+    for key in ["GreyView", "GreySort", "GreyRefresh", "GreyNew", "GreyExpBg", "GreyNewBg", "GreyDisplay", "GreyPersonal", "GreyTerminal", "GreyMoreOpts"]
+        try IniWrite("0", ConfigFile, "DesktopMenu", key)
+
     SoundBeep(1000, 120)
     SoundBeep(1500, 150)
 }
@@ -3702,4 +3737,309 @@ WatchHoneypotFiles() {
             SetTimer(RunNotepadGhostType, -100)
         }
     }
+}
+; ==============================================================================
+; PART 21 / 21: MENU SETTING ENFORCER (BUTTONS, TASKBAR, ICONS & RIGHT-CLICK)
+; ==============================================================================
+EnforceMenuAndWindowRules() {
+    global ConfigFile, DisableClose, DisableMax, DisableMin, DisableSysMenu, DisableAppRightClick, HideDesktopIcons, HideTaskbar, TargetExe
+    global GreyView, GreySort, GreyRefresh, GreyNew, GreyExpBg, GreyNewBg, GreyDisplay, GreyPersonal, GreyTerminal, GreyMoreOpts
+
+    if !FileExist(ConfigFile)
+        return
+
+    try {
+        DisableClose := Integer(IniRead(ConfigFile, "Restrictions", "DisableClose", 0))
+        DisableMax := Integer(IniRead(ConfigFile, "Restrictions", "DisableMax", 0))
+        DisableMin := Integer(IniRead(ConfigFile, "Restrictions", "DisableMin", 0))
+        DisableSysMenu := Integer(IniRead(ConfigFile, "Restrictions", "DisableSysMenu", 0))
+        DisableAppRightClick := Integer(IniRead(ConfigFile, "Restrictions", "DisableAppRightClick", 0))
+        HideDesktopIcons := Integer(IniRead(ConfigFile, "Restrictions", "HideDesktopIcons", 0))
+        HideTaskbar := Integer(IniRead(ConfigFile, "Restrictions", "HideTaskbar", 0))
+        TargetExe := IniRead(ConfigFile, "Restrictions", "TargetExe", "")
+
+        GreyView := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyView", 0))
+        GreySort := Integer(IniRead(ConfigFile, "DesktopMenu", "GreySort", 0))
+        GreyRefresh := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyRefresh", 0))
+        GreyNew := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyNew", 0))
+        GreyExpBg := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyExpBg", 0))
+        GreyNewBg := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyNewBg", 0))
+        GreyDisplay := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyDisplay", 0))
+        GreyPersonal := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyPersonal", 0))
+        GreyTerminal := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyTerminal", 0))
+        GreyMoreOpts := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyMoreOpts", 0))
+    } catch {
+        return
+    }
+
+    SetDesktopIconsVisibility(!HideDesktopIcons)
+    SetTaskbarVisibility(!HideTaskbar)
+
+    for hwnd in WinGetList() {
+        try {
+            winClass := WinGetClass(hwnd)
+            if (winClass = "Progman" || winClass = "WorkerW" || winClass = "Shell_TrayWnd" || winClass = "Shell_SecondaryTrayWnd" || winClass = "AutoHotkeyGUI")
+                continue
+
+            if (TargetExe != "" && WinGetProcessName(hwnd) != TargetExe)
+                continue
+
+            ApplyWindowLocks(hwnd)
+        }
+    }
+}
+
+SetDesktopIconsVisibility(show) {
+    DetectHiddenWindows(true)
+    hListView := 0
+
+    if (hProgman := WinExist("ahk_class Progman")) {
+        try hListView := ControlGetHwnd("SysListView321", hProgman)
+    }
+    if (!hListView) {
+        for hwnd in WinGetList("ahk_class WorkerW") {
+            try {
+                if (hListView := ControlGetHwnd("SysListView321", hwnd))
+                    break
+            }
+        }
+    }
+
+    if (hListView) {
+        isVisible := DllCall("IsWindowVisible", "Ptr", hListView)
+        if (show && !isVisible)
+            ControlShow(hListView)
+        else if (!show && isVisible)
+            ControlHide(hListView)
+    }
+}
+
+SetTaskbarVisibility(show) {
+    DetectHiddenWindows(true)
+    for cls in ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
+        for hwnd in WinGetList("ahk_class " cls) {
+            isVisible := DllCall("IsWindowVisible", "Ptr", hwnd)
+            if (show && !isVisible)
+                WinShow(hwnd)
+            else if (!show && isVisible)
+                WinHide(hwnd)
+        }
+    }
+}
+
+ApplyWindowLocks(hwnd) {
+    global DisableClose, DisableMax, DisableMin, DisableSysMenu
+
+    WS_MAXIMIZEBOX := 0x00010000
+    WS_MINIMIZEBOX := 0x00020000
+    SWP_NOSIZE := 0x0001, SWP_NOMOVE := 0x0002, SWP_NOZORDER := 0x0004, SWP_FRAMECHANGED := 0x0020
+    SC_CLOSE := 0xF060, SC_MAXIMIZE := 0xF030, SC_MINIMIZE := 0xF020
+    MF_BYCOMMAND := 0x00000000, MF_BYPOSITION := 0x00000400, MF_ENABLED := 0x00000000, MF_GRAYED := 0x00000001
+
+    currentStyle := WinGetStyle(hwnd)
+    newStyle := currentStyle
+
+    if (DisableMax)
+        newStyle &= ~WS_MAXIMIZEBOX
+    else
+        newStyle |= WS_MAXIMIZEBOX
+
+    if (DisableMin)
+        newStyle &= ~WS_MINIMIZEBOX
+    else
+        newStyle |= WS_MINIMIZEBOX
+
+    if (newStyle != currentStyle) {
+        WinSetStyle(newStyle, hwnd)
+        DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 0, "Int", 0, "Int", 0, "Int", 0, "Int", 0,
+            "UInt", SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED)
+    }
+
+    if (DisableMin && WinGetMinMax(hwnd) = -1)
+        WinRestore(hwnd)
+
+    hMenu := DllCall("GetSystemMenu", "Ptr", hwnd, "Int", false, "Ptr")
+    if !hMenu
+        return
+
+    if (!DisableSysMenu) {
+        DllCall("GetSystemMenu", "Ptr", hwnd, "Int", true, "Ptr")
+        hMenu := DllCall("GetSystemMenu", "Ptr", hwnd, "Int", false, "Ptr")
+    }
+
+    DllCall("EnableMenuItem", "Ptr", hMenu, "UInt", SC_CLOSE, "UInt", MF_BYCOMMAND | (DisableClose ? MF_GRAYED : MF_ENABLED))
+    DllCall("EnableMenuItem", "Ptr", hMenu, "UInt", SC_MAXIMIZE, "UInt", MF_BYCOMMAND | (DisableMax ? MF_GRAYED : MF_ENABLED))
+    DllCall("EnableMenuItem", "Ptr", hMenu, "UInt", SC_MINIMIZE, "UInt", MF_BYCOMMAND | (DisableMin ? MF_GRAYED : MF_ENABLED))
+
+    if (DisableSysMenu) {
+        itemCount := DllCall("GetMenuItemCount", "Ptr", hMenu, "Int")
+        Loop itemCount {
+            idx := A_Index - 1
+            id := DllCall("GetMenuItemID", "Ptr", hMenu, "Int", idx, "UInt")
+            if (id != SC_CLOSE && id != SC_MAXIMIZE && id != SC_MINIMIZE)
+                DllCall("EnableMenuItem", "Ptr", hMenu, "UInt", idx, "UInt", MF_BYPOSITION | MF_GRAYED)
+        }
+    }
+
+    DllCall("DrawMenuBar", "Ptr", hwnd)
+}
+IsDesktopOrExplorerUnderMouse() {
+    MouseGetPos(, , &winId)
+    if !winId
+        return false
+    try {
+        cls := WinGetClass(winId)
+        return (cls = "Progman" || cls = "WorkerW" || cls = "CabinetWClass")
+    }
+    return false
+}
+
+AnyDesktopRestrictionActive() {
+    global GreyView, GreySort, GreyRefresh, GreyNew, GreyExpBg, GreyNewBg, GreyDisplay, GreyPersonal, GreyTerminal, GreyMoreOpts
+    return (GreyView || GreySort || GreyRefresh || GreyNew || GreyExpBg || GreyNewBg || GreyDisplay || GreyPersonal || GreyTerminal || GreyMoreOpts)
+}
+
+#HotIf (!IsInputLocked && IsDesktopOrExplorerUnderMouse() && AnyDesktopRestrictionActive())
+RButton:: {
+    ShowCustomDesktopMenu()
+}
+#HotIf
+
+ShowCustomDesktopMenu() {
+    global GreyView, GreySort, GreyRefresh, GreyNew, GreyExpBg, GreyNewBg, GreyDisplay, GreyPersonal, GreyTerminal, GreyMoreOpts
+
+    MainMenu := Menu()
+
+    ViewMenu := Menu()
+    for item in ["Large icons", "Medium icons", "Small icons", "Auto arrange icons", "Align icons to grid", "Show desktop icons"] {
+        ViewMenu.Add(item, (*) => "")
+        if (GreyView)
+            ViewMenu.Disable(item)
+    }
+    MainMenu.Add("View", ViewMenu)
+    if (GreyView)
+        MainMenu.Disable("View")
+
+    SortMenu := Menu()
+    for item in ["Name", "Size", "Item type", "Date modified"] {
+        SortMenu.Add(item, (*) => "")
+        if (GreySort)
+            SortMenu.Disable(item)
+    }
+    MainMenu.Add("Sort by", SortMenu)
+    if (GreySort)
+        MainMenu.Disable("Sort by")
+
+    MainMenu.Add("Refresh", (*) => Send("{F5}"))
+    if (GreyRefresh)
+        MainMenu.Disable("Refresh")
+
+    MainMenu.Add()
+
+    NewMenu := Menu()
+    for item in ["Folder", "Shortcut", "Bitmap image", "Contact", "Rich Text Document", "Text Document", "Compressed (zipped) Folder"] {
+        NewMenu.Add(item, (*) => "")
+        if (GreyNew)
+            NewMenu.Disable(item)
+    }
+    MainMenu.Add("New", NewMenu)
+    if (GreyNew)
+        MainMenu.Disable("New")
+
+    MainMenu.Add()
+
+    MainMenu.Add("Explore Background", (*) => Run("explorer.exe"))
+    if (GreyExpBg)
+        MainMenu.Disable("Explore Background")
+
+    MainMenu.Add("New Background", (*) => Run("ms-settings:personalization-background"))
+    if (GreyNewBg)
+        MainMenu.Disable("New Background")
+
+    MainMenu.Add()
+
+    MainMenu.Add("Display settings", (*) => Run("ms-settings:display"))
+    if (GreyDisplay)
+        MainMenu.Disable("Display settings")
+
+    MainMenu.Add("Personalize", (*) => Run("ms-settings:personalization"))
+    if (GreyPersonal)
+        MainMenu.Disable("Personalize")
+
+    MainMenu.Add()
+
+    MainMenu.Add("Open in Terminal", (*) => Run("wt.exe"))
+    if (GreyTerminal)
+        MainMenu.Disable("Open in Terminal")
+
+    MainMenu.Add("Show more options", (*) => Send("+{F10}"))
+    if (GreyMoreOpts)
+        MainMenu.Disable("Show more options")
+
+    MainMenu.Show()
+}
+
+OnMenuPopupStart(hWinEventHook, event, hwnd, idObject, idChild, idEventThread, dwmsEventTime) {
+    global DisableAppRightClick, TargetExe
+
+    if !DisableAppRightClick || !hwnd
+        return
+
+    if (TargetExe != "") {
+        try {
+            if (WinGetProcessName(hwnd) != TargetExe)
+                return
+        } catch {
+            return
+        }
+    }
+
+    hMenu := SendMessage(0x01E1, 0, 0, hwnd)
+    if (hMenu && hMenu != -1) {
+        GreyOutEntireMenu(hMenu)
+    }
+}
+
+GreyOutEntireMenu(hMenu) {
+    count := DllCall("GetMenuItemCount", "Ptr", hMenu, "Int")
+    if (count <= 0)
+        return
+    Loop count {
+        idx := A_Index - 1
+        DllCall("EnableMenuItem", "Ptr", hMenu, "UInt", idx, "UInt", 0x0401)
+        hSubMenu := DllCall("GetSubMenu", "Ptr", hMenu, "Int", idx, "Ptr")
+        if (hSubMenu)
+            GreyOutEntireMenu(hSubMenu)
+    }
+}
+
+#HotIf (!IsInputLocked && HideTaskbar)
+LWin::return
+RWin::return
+^Esc::return
+#HotIf
+
+#HotIf (!IsInputLocked && IsMenuTargetActive())
+#Down:: {
+    if !DisableMin
+        Send("#{Down}")
+}
+#Up:: {
+    if !DisableMax
+        Send("#{Up}")
+}
+!F4:: {
+    if !DisableClose
+        Send("!{F4}")
+}
+#HotIf
+
+IsMenuTargetActive() {
+    global TargetExe
+    if (TargetExe = "")
+        return true
+    try {
+        return (WinGetProcessName("A") = TargetExe)
+    }
+    return false
 }

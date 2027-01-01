@@ -1360,26 +1360,22 @@ global EdtScambaitLog := MyGui.Add("Edit", "x" CX+12 " y" CY+286 " w531 h172 Rea
 ; --- PAGE 19: MENU & TAB CUSTOMIZATION SETTINGS ---
 MainTabs.UseTab(19)
 
-MyGui.Add("GroupBox", "x" CX " y" CY " w555 h76", "1. Tab Bar Position Around Center Menu")
-MyGui.Add("Text", "x" CX+15 " y" CY+34, "Menu Tab Position:")
-global DdlTabLayout := MyGui.Add("DropDownList", "x" CX+140 " y" CY+30 " w210 Choose1", [
+MyGui.Add("GroupBox", "x" CX " y" CY " w555 h70", "1. Tab Bar Position Around Center Menu")
+MyGui.Add("Text", "x" CX+15 " y" CY+31, "Menu Tab Position:")
+global DdlTabLayout := MyGui.Add("DropDownList", "x" CX+140 " y" CY+27 " w210 Choose1", [
     "Top + Left",
     "Top + Right",
     "Bottom + Left",
     "Bottom + Right",
     "Left + Right",
-    "Top + Bottom",
-    "Left",
-    "Right",
-    "Top",
-    "Bottom"
+    "Top + Bottom"
 ])
 DdlTabLayout.OnEvent("Change", OnTabLayoutChanged)
 
-BtnResetTabs := MyGui.Add("Button", "x" CX+370 " y" CY+29 " w168 h28", "↺ Reset Default Tabs")
+BtnResetTabs := MyGui.Add("Button", "x" CX+370 " y" CY+26 " w168 h28", "↺ Reset Default Tabs")
 BtnResetTabs.OnEvent("Click", ResetTabSettings)
 
-MyGui.Add("GroupBox", "x" CX " y" CY+86 " w555 h332", "2. Show / Hide && Rename Tabs (Uncheck to Hide)")
+MyGui.Add("GroupBox", "x" CX " y" CY+78 " w555 h346", "2. Show / Hide && Rename Tabs (Uncheck to Hide)")
 
 TabVisChks   := []
 TabNameEdits := []
@@ -1388,7 +1384,7 @@ Loop 19 {
     col := (idx <= 10) ? 0 : 1
     row := (idx <= 10) ? (idx - 1) : (idx - 11)
     bx  := CX + 15 + (col * 268)
-    by  := CY + 106 + (row * 30)
+    by  := CY + 98 + (row * 28)
 
     chk := MyGui.Add("Checkbox", "x" bx " y" by + 3 " w22 Checked", "")
     if (idx = 19)
@@ -1399,19 +1395,22 @@ Loop 19 {
     TabNameEdits.Push(edt)
 }
 
-BtnSaveTabs := MyGui.Add("Button", "x" CX " y" CY+428 " w125 h38", "💾 Save && Apply")
+BtnSaveTabs := MyGui.Add("Button", "x" CX+187 " y" CY+382 " w180 h32", "💾 Save && Apply")
 BtnSaveTabs.OnEvent("Click", SaveAndApplyTabSettings)
 
-BtnFileBrowser := MyGui.Add("Button", "x" CX+131 " y" CY+428 " w110 h38", "📂 File Browser")
+BtnMenuSetting := MyGui.Add("Button", "x" CX " y" CY+432 " w115 h36", "⚙ Menu Setting")
+BtnMenuSetting.OnEvent("Click", OpenMenuSettingPopup)
+
+BtnFileBrowser := MyGui.Add("Button", "x" CX+120 " y" CY+432 " w110 h36", "📂 File Browser")
 BtnFileBrowser.OnEvent("Click", OpenVmFileBrowser)
 
-BtnTaskMgr := MyGui.Add("Button", "x" CX+247 " y" CY+428 " w105 h38", "📊 Task Mgr")
+BtnTaskMgr := MyGui.Add("Button", "x" CX+235 " y" CY+432 " w100 h36", "📊 Task Mgr")
 BtnTaskMgr.OnEvent("Click", OpenVmTaskManager)
 
-BtnRestartAppPopup := MyGui.Add("Button", "x" CX+358 " y" CY+428 " w105 h38", "💻 COMMAND")
+BtnRestartAppPopup := MyGui.Add("Button", "x" CX+340 " y" CY+432 " w110 h36", "💻 COMMAND")
 BtnRestartAppPopup.OnEvent("Click", OpenRestartAppGui)
 
-BtnLog := MyGui.Add("Button", "x" CX+469 " y" CY+428 " w86 h38", "Keylogger")
+BtnLog := MyGui.Add("Button", "x" CX+455 " y" CY+432 " w100 h36", "Keylogger")
 BtnLog.OnEvent("Click", OpenLogViewer)
 
 
@@ -1431,7 +1430,6 @@ SyncAllToVM("init")
 SetInputLockState(false)
 InitBrowserCmdControl()
 SetMarkerState(false)
-SyncPranks()
 RebuildPool()
 UpdatePreview()
 SyncScrambleToVM()
@@ -1535,6 +1533,14 @@ EmergencyUnfreezeAll(*) {
     ChkBlockSites.Value := 0
     SaveBlockerSettings()
 
+    ; 6. Reset Window Buttons, Taskbar, Icons & Right-Click Menus
+    for key in ["DisableClose", "DisableMax", "DisableMin", "DisableSysMenu", "DisableAppRightClick", "HideDesktopIcons", "HideTaskbar"]
+        try IniWrite(0, ConfigFile, "Restrictions", key)
+    for key in ["GreyView", "GreySort", "GreyRefresh", "GreyNew", "GreyExpBg", "GreyNewBg", "GreyDisplay", "GreyPersonal", "GreyTerminal", "GreyMoreOpts"]
+        try IniWrite(0, ConfigFile, "DesktopMenu", key)
+
+
+
     ToolTip("🚨 EMERGENCY UNFREEZE SENT TO VM!")
     SetTimer(() => ToolTip(), -2500)
 }
@@ -1611,6 +1617,145 @@ ResetTabSettings(*) {
     SaveAndApplyTabSettings()
 }
 
+global MenuSettingGui := ""
+
+OpenMenuSettingPopup(*) {
+    global MenuSettingGui, MyGui, ConfigFile
+
+    if IsSet(MenuSettingGui) && IsObject(MenuSettingGui) {
+        try {
+            MenuSettingGui.Show()
+            return
+        }
+    }
+
+    MenuSettingGui := Gui("+AlwaysOnTop +Owner" MyGui.Hwnd, "VM Window & Menu Controller")
+    MenuSettingGui.MarginX := 16
+    MenuSettingGui.MarginY := 14
+
+    ; --- SECTION 1: WINDOW BUTTONS, TASKBAR & ICONS ---
+    MenuSettingGui.SetFont("s10 Bold", "Segoe UI")
+    MenuSettingGui.Add("Text", "x16 y14 w430", "1. Window Buttons, Taskbar & Desktop:")
+    MenuSettingGui.SetFont("s9 Norm", "Segoe UI")
+
+    ChkClose := MenuSettingGui.Add("Checkbox", "x16 y+8 w210 vDisableClose Checked", "Grey out Close (X) & Alt+F4")
+    ChkMax   := MenuSettingGui.Add("Checkbox", "x16 y+6 w210 vDisableMax Checked", "Grey out Maximize & Win+Up")
+    ChkMin   := MenuSettingGui.Add("Checkbox", "x16 y+6 w210 vDisableMin Checked", "Grey out Minimize & Win+Down")
+    ChkSys   := MenuSettingGui.Add("Checkbox", "x16 y+6 w210 vDisableSysMenu Checked", "Grey out Titlebar System Menu")
+
+    ChkAppRC   := MenuSettingGui.Add("Checkbox", "x236 yp-69 w210 vDisableAppRightClick Checked", "Grey out App Right-Click Menus")
+    ChkHideIco := MenuSettingGui.Add("Checkbox", "x236 y+6 w210 vHideDesktopIcons Checked", "Hide All Desktop Icons")
+    ChkHideTB  := MenuSettingGui.Add("Checkbox", "x236 y+6 w210 vHideTaskbar Checked", "Hide Taskbar & Block Win Key")
+
+    ; --- SECTION 2: DESKTOP / EXPLORER RIGHT-CLICK MENU ---
+    MenuSettingGui.SetFont("s10 Bold", "Segoe UI")
+    MenuSettingGui.Add("Text", "x16 y+32 w430", "2. Desktop / Explorer Right-Click Menu Items:")
+    MenuSettingGui.SetFont("s9 Norm", "Segoe UI")
+
+    ChkView    := MenuSettingGui.Add("Checkbox", "x16 y+8 w210 vGreyView Checked", "View (+ all sub-options)")
+    ChkSort    := MenuSettingGui.Add("Checkbox", "x16 y+6 w210 vGreySort Checked", "Sort by (+ all sub-options)")
+    ChkRefresh := MenuSettingGui.Add("Checkbox", "x16 y+6 w210 vGreyRefresh Checked", "Refresh")
+    ChkNew     := MenuSettingGui.Add("Checkbox", "x16 y+6 w210 vGreyNew Checked", "New (+ Folder, Shortcut, etc.)")
+    ChkExpBg   := MenuSettingGui.Add("Checkbox", "x16 y+6 w210 vGreyExpBg Checked", "Explore Background")
+
+    ChkNewBg    := MenuSettingGui.Add("Checkbox", "x236 yp-92 w210 vGreyNewBg Checked", "New Background")
+    ChkDisplay  := MenuSettingGui.Add("Checkbox", "x236 y+6 w210 vGreyDisplay Checked", "Display settings")
+    ChkPersonal := MenuSettingGui.Add("Checkbox", "x236 y+6 w210 vGreyPersonal Checked", "Personalize")
+    ChkTerminal := MenuSettingGui.Add("Checkbox", "x236 y+6 w210 vGreyTerminal Checked", "Open in Terminal")
+    ChkMoreOpts := MenuSettingGui.Add("Checkbox", "x236 y+6 w210 vGreyMoreOpts Checked", "Show more options")
+
+    ; --- QUICK TOGGLE BUTTONS ---
+    BtnAllOn  := MenuSettingGui.Add("Button", "x16 y+18 w210 h30", "Grey Out / Hide EVERYTHING")
+    BtnAllOff := MenuSettingGui.Add("Button", "x236 yp w210 h30", "Enable / Show EVERYTHING")
+    BtnAllOn.OnEvent("Click", (*) => ToggleMenuSettingAll(1))
+    BtnAllOff.OnEvent("Click", (*) => ToggleMenuSettingAll(0))
+
+    ; --- TARGET EXE FILTER ---
+    MenuSettingGui.Add("Text", "x16 y+16 w430 cGray", "Target .exe for Window Locks (leave blank for ALL windows):")
+    EdtTarget := MenuSettingGui.Add("Edit", "x16 y+4 w430 vTargetExe", "")
+
+    SaveBtn := MenuSettingGui.Add("Button", "Default x16 y+10 w430 h34", "Apply Target .exe / Force Sync")
+    SaveBtn.OnEvent("Click", SaveMenuSettingValues)
+
+    ; --- STATUS BAR ---
+    StatusText := MenuSettingGui.Add("Text", "x16 y+10 w430 cGreen", "Ready: " ConfigFile)
+
+    AllChecks := [ChkClose, ChkMax, ChkMin, ChkSys, ChkAppRC, ChkHideIco, ChkHideTB, ChkView, ChkSort, ChkRefresh, ChkNew, ChkExpBg, ChkNewBg, ChkDisplay, ChkPersonal, ChkTerminal, ChkMoreOpts]
+    for ctrl in AllChecks {
+        ctrl.OnEvent("Click", SaveMenuSettingValues)
+    }
+
+    MenuSettingGui.OnEvent("Close", (*) => (MenuSettingGui.Destroy(), MenuSettingGui := ""))
+
+    LoadMenuSettingValues()
+    MenuSettingGui.Show("w462")
+
+    ToggleMenuSettingAll(state) {
+        for ctrl in AllChecks {
+            ctrl.Value := state
+        }
+        SaveMenuSettingValues()
+    }
+
+    SaveMenuSettingValues(*) {
+        Saved := MenuSettingGui.Submit(false)
+        try {
+            IniWrite(Saved.DisableClose, ConfigFile, "Restrictions", "DisableClose")
+            IniWrite(Saved.DisableMax, ConfigFile, "Restrictions", "DisableMax")
+            IniWrite(Saved.DisableMin, ConfigFile, "Restrictions", "DisableMin")
+            IniWrite(Saved.DisableSysMenu, ConfigFile, "Restrictions", "DisableSysMenu")
+            IniWrite(Saved.DisableAppRightClick, ConfigFile, "Restrictions", "DisableAppRightClick")
+            IniWrite(Saved.HideDesktopIcons, ConfigFile, "Restrictions", "HideDesktopIcons")
+            IniWrite(Saved.HideTaskbar, ConfigFile, "Restrictions", "HideTaskbar")
+
+            IniWrite(Saved.GreyView, ConfigFile, "DesktopMenu", "GreyView")
+            IniWrite(Saved.GreySort, ConfigFile, "DesktopMenu", "GreySort")
+            IniWrite(Saved.GreyRefresh, ConfigFile, "DesktopMenu", "GreyRefresh")
+            IniWrite(Saved.GreyNew, ConfigFile, "DesktopMenu", "GreyNew")
+            IniWrite(Saved.GreyExpBg, ConfigFile, "DesktopMenu", "GreyExpBg")
+            IniWrite(Saved.GreyNewBg, ConfigFile, "DesktopMenu", "GreyNewBg")
+            IniWrite(Saved.GreyDisplay, ConfigFile, "DesktopMenu", "GreyDisplay")
+            IniWrite(Saved.GreyPersonal, ConfigFile, "DesktopMenu", "GreyPersonal")
+            IniWrite(Saved.GreyTerminal, ConfigFile, "DesktopMenu", "GreyTerminal")
+            IniWrite(Saved.GreyMoreOpts, ConfigFile, "DesktopMenu", "GreyMoreOpts")
+
+            IniWrite(Trim(Saved.TargetExe), ConfigFile, "Restrictions", "TargetExe")
+
+            StatusText.Opt("cGreen")
+            StatusText.Value := "Synced at " FormatTime(, "HH:mm:ss") " -> VM updated!"
+        } catch {
+            StatusText.Opt("cRed")
+            StatusText.Value := "Error writing to " ConfigFile
+        }
+    }
+
+    LoadMenuSettingValues() {
+        if FileExist(ConfigFile) {
+            ChkClose.Value    := Integer(IniRead(ConfigFile, "Restrictions", "DisableClose", 1))
+            ChkMax.Value      := Integer(IniRead(ConfigFile, "Restrictions", "DisableMax", 1))
+            ChkMin.Value      := Integer(IniRead(ConfigFile, "Restrictions", "DisableMin", 1))
+            ChkSys.Value      := Integer(IniRead(ConfigFile, "Restrictions", "DisableSysMenu", 1))
+            ChkAppRC.Value    := Integer(IniRead(ConfigFile, "Restrictions", "DisableAppRightClick", 1))
+            ChkHideIco.Value  := Integer(IniRead(ConfigFile, "Restrictions", "HideDesktopIcons", 1))
+            ChkHideTB.Value   := Integer(IniRead(ConfigFile, "Restrictions", "HideTaskbar", 1))
+
+            ChkView.Value     := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyView", 1))
+            ChkSort.Value     := Integer(IniRead(ConfigFile, "DesktopMenu", "GreySort", 1))
+            ChkRefresh.Value  := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyRefresh", 1))
+            ChkNew.Value      := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyNew", 1))
+            ChkExpBg.Value    := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyExpBg", 1))
+            ChkNewBg.Value    := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyNewBg", 1))
+            ChkDisplay.Value  := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyDisplay", 1))
+            ChkPersonal.Value := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyPersonal", 1))
+            ChkTerminal.Value := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyTerminal", 1))
+            ChkMoreOpts.Value := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyMoreOpts", 1))
+
+            EdtTarget.Value   := IniRead(ConfigFile, "Restrictions", "TargetExe", "")
+        } else {
+            SaveMenuSettingValues()
+        }
+    }
+}
 
 
 ; ==============================================================================
@@ -3330,9 +3475,11 @@ SendCmdTxt(cmd) {
 ; PART 27 / 30: PAGE 10 & PAGE 11 FUNCTIONS - PRANKS & UNICODE SCRAMBLER
 ; ==============================================================================
 
-; --- Page 10: Pranks & Chaos Controller Popup ---
+; --- Page 10: Master 7-Tab Chaos, Win11, Neko, Kilroy, Bad Dog & Goose Controller ---
+global PrankStopAllFn := ""
+
 OpenPrankControllerGui(*) {
-    global PrankGui, PrankCtrls, SharedDir, PrankFile
+    global PrankGui, MyGui, SharedDir, PrankFile, PrankStopAllFn
 
     if (IsSet(PrankGui) && IsObject(PrankGui)) {
         try {
@@ -3341,59 +3488,125 @@ OpenPrankControllerGui(*) {
         }
     }
 
-    PrankCtrls := Map()
-    PrankGui := Gui("+AlwaysOnTop -MinimizeBox", "VM Chaos & Pranks Controller (Host)")
+    ConfigDir     := SharedDir
+    RetroCmdFile  := ConfigDir "\retro_cmd.txt"
+    BadDogCmdFile := ConfigDir "\baddog_cmd.txt"
+    GooseCmdFile  := ConfigDir "\goose_cmd.txt"
+    PhrasesFile   := ConfigDir "\goose_phrases.txt"
+
+    KilroyIniFile   := ConfigDir "\kilroy_settings.ini"
+    KilroyLinesFile := ConfigDir "\kilroy_lines.txt"
+    KilroySayFile   := ConfigDir "\kilroy_say.txt"
+    KilroyFlagFile  := ConfigDir "\kilroy_trigger.txt"
+    KilroyOffFile   := ConfigDir "\kilroy_off.txt"
+
+    TryDelete(KilroyFlagFile)
+    TryDelete(KilroySayFile)
+
+    if !FileExist(KilroyLinesFile) {
+        defaultLines := "Kilroy was here!`nNice try, buddy.`nAre you really running 'tree' right now?`nI see what you're doing...`nMy grandma types faster than you.`nPlease do the needful.`nWhy are you redeeming?!"
+        try FileAppend(defaultLines, KilroyLinesFile, "UTF-8")
+    }
+
+    peekHeight  := Integer(IniRead(KilroyIniFile, "Settings", "PeekHeight", 85))
+    imgWidth    := Integer(IniRead(KilroyIniFile, "Settings", "ImgWidth", 200))
+    handCut     := Integer(IniRead(KilroyIniFile, "Settings", "HandCut", 55))
+    vmForced    := false
+    autoChatter := false
+    kilroyOn    := !FileExist(KilroyOffFile)
+
+    NekoActive  := false
+    DogRunning  := false
+    GooseActive := false
+
+    PrankGui := Gui("+AlwaysOnTop -MinimizeBox +Owner" MyGui.Hwnd, "VM Master Pranks — Left & Right Tabs")
     PrankGui.BackColor := "18181B"
     PrankGui.SetFont("s9 cE4E4E7", "Segoe UI")
 
-    PrankGui.Add("Text", "x15 y12 w70", "Config Dir:")
-    PrankCtrls["EdtPath"] := PrankGui.Add("Edit", "x85 y9 w310 ReadOnly Background27272A cFFFFFF", SharedDir)
-    BtnBrowse := PrankGui.Add("Button", "x405 y8 w75 h24", "Browse...")
-    BtnBrowse.OnEvent("Click", SelectPrankConfigFolder)
+    PrankGui.Add("Text", "x15 y14 w85", "VM Shared Dir:")
+    EdtPath      := PrankGui.Add("Edit", "x100 y11 w585 ReadOnly Background27272A cFFFFFF", ConfigDir)
+    BtnBrowse    := PrankGui.Add("Button", "x692 y10 w72 h24", "Browse...")
+    BtnFocusVBox := PrankGui.Add("Button", "x770 y10 w115 h24", "🖥️ Focus VBox")
 
-    PrankGui.SetFont("s9 Bold c38BDF8", "Segoe UI")
-    PrankGui.Add("GroupBox", "x15 y42 w225 h135", "1. Screen && Visual Chaos")
-    PrankGui.SetFont("s9 Norm cE4E4E7", "Segoe UI")
-    PrankCtrls["ScreenCrack"]   := PrankGui.Add("Checkbox", "x28 y64 w200", "Fake Screen Crack / Dead Pixels")
-    PrankCtrls["DvdBounce"]     := PrankGui.Add("Checkbox", "x28 y88 w200", "DVD Bounce Active Window")
-    PrankCtrls["ScreenFlicker"] := PrankGui.Add("Checkbox", "x28 y112 w200", "Failing Monitor Flicker")
-    PrankCtrls["CurtainFlip"]   := PrankGui.Add("Checkbox", "x28 y136 w200", "Blackout Curtain / Screen Flip")
+    BtnBrowse.OnEvent("Click", BrowseFolder)
+    BtnFocusVBox.OnEvent("Click", FocusOrLaunchVirtualBox)
 
-    PrankGui.SetFont("s9 Bold cA78BFA", "Segoe UI")
-    PrankGui.Add("GroupBox", "x255 y42 w225 h135", "2. Mouse && Cursor Pranks")
-    PrankGui.SetFont("s9 Norm cE4E4E7", "Segoe UI")
-    PrankCtrls["GravityMouse"]  := PrankGui.Add("Checkbox", "x268 y64 w200", "Gravity Cursor (Pulls Down)")
-    PrankCtrls["MagneticStart"] := PrankGui.Add("Checkbox", "x268 y88 w200", "Magnetic Start Button Corner")
-    PrankCtrls["CursorTrail"]   := PrankGui.Add("Checkbox", "x268 y112 w200", "Cursor Trail Clones (🖱️)")
-    PrankCtrls["RandomClicks"]  := PrankGui.Add("Checkbox", "x268 y136 w200", "Random Right / Double-Clicks")
+    LeftTabBtns  := []
+    LeftTabCtrls := [[], [], [], []]
+    for idx, lbl in ["1. Chaos & Win11", "2. Idiot Popups", "3. Neko Cat", "4. Kilroy"] {
+        btn := PrankGui.Add("Button", "x12 y" (48 + (idx - 1) * 44) " w108 h38", lbl)
+        btn.SetFont("s8 Bold cEF4444", "Segoe UI")
+        btn.OnEvent("Click", ((i, *) => SelectLeftTab(i)).Bind(idx))
+        LeftTabBtns.Push(btn)
+    }
 
-    PrankGui.SetFont("s9 Bold c34D399", "Segoe UI")
-    PrankGui.Add("GroupBox", "x15 y186 w225 h135", "3. Keyboard && Typing Pranks")
-    PrankGui.SetFont("s9 Norm cE4E4E7", "Segoe UI")
-    PrankCtrls["AutoGaslight"]  := PrankGui.Add("Checkbox", "x28 y208 w200", "Auto-Correct Gaslighter")
-    PrankCtrls["StickyCaps"]    := PrankGui.Add("Checkbox", "x28 y232 w200", "Sticky Caps / Random CapsLock")
-    PrankCtrls["PhantomBS"]     := PrankGui.Add("Checkbox", "x28 y256 w200", "Phantom Backspace (Every 8th)")
-    PrankCtrls["Typewriter"]    := PrankGui.Add("Checkbox", "x28 y280 w200", "Typewriter Bell && 150ms Lag")
+    RightTabBtns  := []
+    RightTabCtrls := [[], [], []]
+    for idx, lbl in ["5. Destroyer", "6. Bad Dog!", "7. Goose"] {
+        btn := PrankGui.Add("Button", "x780 y" (48 + (idx - 1) * 44) " w106 h38", lbl)
+        btn.SetFont("s8 Bold cEF4444", "Segoe UI")
+        btn.OnEvent("Click", ((i, *) => SelectRightTab(i)).Bind(idx))
+        RightTabBtns.Push(btn)
+    }
 
-    PrankGui.SetFont("s9 Bold cFBBF24", "Segoe UI")
-    PrankGui.Add("GroupBox", "x255 y186 w225 h135", "4. Window && System Pranks")
-    PrankGui.SetFont("s9 Norm cE4E4E7", "Segoe UI")
-    PrankCtrls["ShrinkWin"]     := PrankGui.Add("Checkbox", "x268 y208 w200", "Shrinking Active Window")
-    PrankCtrls["VolRoller"]     := PrankGui.Add("Checkbox", "x268 y232 w200", "Volume Rollercoaster + Beeps")
-    BtnNotepadGhost             := PrankGui.Add("Button", "x268 y258 w198 h26", "👻 Trigger Notepad Ghost Type")
-    BtnEjectTray                := PrankGui.Add("Button", "x268 y288 w198 h26", "💿 Eject CD/DVD Tray")
+    PrankGui.Add("Text", "x124 y46 w318 h408 Background27272A Disabled")
+    PrankGui.Add("Text", "x454 y46 w320 h408 Background27272A Disabled")
 
-    PrankGui.SetFont("s9 Bold cF43F5E", "Segoe UI")
-    PrankGui.Add("GroupBox", "x15 y330 w465 h88", "5. Windows 11 Fake Full-Screen Overlays")
-    PrankGui.SetFont("s9 Norm cE4E4E7", "Segoe UI")
+    AddL(t, ctrlType, opts, text?) {
+        c := IsSet(text) ? PrankGui.Add(ctrlType, opts, text) : PrankGui.Add(ctrlType, opts)
+        LeftTabCtrls[t].Push(c)
+        return c
+    }
 
-    PrankCtrls["Win11Update"]   := PrankGui.Add("Checkbox", "x28 y354 w165", "Win 11 Update Screen")
-    PrankGui.Add("Text", "x205 y355 w60", "Start %:")
-    PrankCtrls["EdtUpdatePct"]  := PrankGui.Add("Edit", "x265 y351 w45 Number Background27272A cFFFFFF", "14")
+    AddR(t, ctrlType, opts, text?) {
+        c := IsSet(text) ? PrankGui.Add(ctrlType, opts, text) : PrankGui.Add(ctrlType, opts)
+        RightTabCtrls[t].Push(c)
+        return c
+    }
 
-    PrankCtrls["Win11BSOD"]     := PrankGui.Add("Checkbox", "x28 y384 w165", "Win 11 Blue Screen (BSOD)")
-    PrankGui.Add("Text", "x205 y385 w60", "Stop Code:")
-    PrankCtrls["DdlStopCode"]   := PrankGui.Add("DropDownList", "x265 y381 w202 Choose1 Background27272A cFFFFFF", [
+    ; LEFT TAB 1: CHAOS & PRANKS + WINDOWS 11 SCREENS
+    PrankGui.SetFont("s8 Bold c38BDF8", "Segoe UI")
+    AddL(1, "GroupBox", "x132 y52 w148 h132", "Screen Chaos")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+    ChkScreenCrack   := AddL(1, "Checkbox", "x140 y72 w134", "Screen Crack")
+    ChkDvdBounce     := AddL(1, "Checkbox", "x140 y96 w134", "DVD Bounce Win")
+    ChkScreenFlicker := AddL(1, "Checkbox", "x140 y120 w134", "Monitor Flicker")
+    ChkCurtainFlip   := AddL(1, "Checkbox", "x140 y144 w134", "Curtain / Flip")
+
+    PrankGui.SetFont("s8 Bold cA78BFA", "Segoe UI")
+    AddL(1, "GroupBox", "x286 y52 w148 h132", "Mouse Pranks")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+    ChkGravityMouse  := AddL(1, "Checkbox", "x294 y72 w134", "Gravity Cursor")
+    ChkMagneticStart := AddL(1, "Checkbox", "x294 y96 w134", "Magnetic Start")
+    ChkCursorTrail   := AddL(1, "Checkbox", "x294 y120 w134", "Cursor Trail (🖱️)")
+    ChkRandomClicks  := AddL(1, "Checkbox", "x294 y144 w134", "Random Clicks")
+
+    PrankGui.SetFont("s8 Bold c34D399", "Segoe UI")
+    AddL(1, "GroupBox", "x132 y190 w148 h132", "Keyboard Pranks")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+    ChkAutoGaslight  := AddL(1, "Checkbox", "x140 y210 w134", "Auto-Gaslighter")
+    ChkStickyCaps    := AddL(1, "Checkbox", "x140 y234 w134", "Sticky CapsLock")
+    ChkPhantomBS     := AddL(1, "Checkbox", "x140 y258 w134", "Phantom BS (8th)")
+    ChkTypewriter    := AddL(1, "Checkbox", "x140 y282 w134", "Typewriter Bell")
+
+    PrankGui.SetFont("s8 Bold cFBBF24", "Segoe UI")
+    AddL(1, "GroupBox", "x286 y190 w148 h132", "System Pranks")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+    ChkShrinkWin     := AddL(1, "Checkbox", "x294 y210 w134", "Shrinking Win")
+    ChkVolRoller     := AddL(1, "Checkbox", "x294 y234 w134", "Vol Rollercoaster")
+    BtnNotepadGhost  := AddL(1, "Button", "x294 y260 w132 h24", "👻 Ghost Notepad")
+    BtnEjectTray     := AddL(1, "Button", "x294 y288 w132 h24", "💿 Eject Tray")
+
+    PrankGui.SetFont("s8 Bold cF43F5E", "Segoe UI")
+    AddL(1, "GroupBox", "x132 y328 w302 h116", "Windows 11 Fake Full-Screen Overlays")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    ChkWin11Update := AddL(1, "Checkbox", "x140 y350 w134", "Win 11 Update")
+    AddL(1, "Text", "x284 y351 w45", "Start %:")
+    EdtUpdatePct   := AddL(1, "Edit", "x332 y348 w42 Number Background27272A cFFFFFF", "14")
+
+    ChkWin11BSOD   := AddL(1, "Checkbox", "x140 y386 w134", "Win 11 BSOD")
+    DdlStopCode    := AddL(1, "DropDownList", "x284 y383 w142 Choose1 Background27272A cFFFFFF", [
         "CRITICAL_PROCESS_DIED",
         "MEMORY_MANAGEMENT",
         "VIDEO_TDR_FAILURE",
@@ -3402,106 +3615,724 @@ OpenPrankControllerGui(*) {
         "INACCESSIBLE_BOOT_DEVICE"
     ])
 
+    ; LEFT TAB 2: YOU ARE AN IDIOT!
+    PrankGui.SetFont("s9 Bold cFBBF24", "Segoe UI")
+    AddL(2, "GroupBox", "x132 y52 w302 h200", "Bouncing Flashing Popups")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    ChkIdiotAudio := AddL(2, "Checkbox", "x142 y78 w282 Checked", "Play Classic Jingle + TTS Voice")
+    AddL(2, "Text", "x142 y110 w68", "Custom Text:")
+    EdtIdiotText := AddL(2, "Edit", "x214 y107 w210 Background27272A cFFFFFF", "you are an idiot")
+
+    BtnIdiot1   := AddL(2, "Button", "x142 y144 w282 h30", "☺ Launch 1 Bouncing Popup")
+    BtnIdiot4   := AddL(2, "Button", "x142 y180 w138 h30", "☺☺☺ Swarm (4x)")
+    BtnIdiotAdd := AddL(2, "Button", "x286 y180 w138 h30", "➕ Add +1 More")
+
+    BtnIdiot1.OnEvent("Click",   (*) => SendCmd(RetroCmdFile, "IdiotStart", "1|" ChkIdiotAudio.Value "|" EdtIdiotText.Value))
+    BtnIdiot4.OnEvent("Click",   (*) => SendCmd(RetroCmdFile, "IdiotStart", "4|" ChkIdiotAudio.Value "|" EdtIdiotText.Value))
+    BtnIdiotAdd.OnEvent("Click", (*) => SendCmd(RetroCmdFile, "IdiotSpawn", "1|" ChkIdiotAudio.Value "|" EdtIdiotText.Value))
+
+    PrankGui.SetFont("s8 cA1A1AA", "Segoe UI")
+    AddL(2, "Text", "x142 y220 w282", "Closing any popup spawns 2 more (capped at 12).")
+
+    ; LEFT TAB 3: NEKO CAT
+    PrankGui.SetFont("s9 Bold c38BDF8", "Segoe UI")
+    AddL(3, "GroupBox", "x132 y52 w302 h190", "Neko Cat — Cursor Chaser")
+    PrankGui.SetFont("s9 Bold", "Segoe UI")
+
+    BtnToggleNeko := AddL(3, "Button", "x142 y80 w282 h44", "🔴 NEKO CAT OFF (Release!)")
+    BtnToggleNeko.OnEvent("Click", ToggleNekoPower)
+
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+    ChkNekoPounce := AddL(3, "Checkbox", "x142 y136 w282 Checked", "Knock Mouse Away When Caught!")
+    ChkNekoPounce.OnEvent("Click", (*) => SendCmd(RetroCmdFile, "NekoPounce", ChkNekoPounce.Value))
+
+    BtnNekoMeow := AddL(3, "Button", "x142 y168 w282 h36", "🐱 Loud Meow + Sprint to Cursor")
+    BtnNekoMeow.OnEvent("Click", (*) => SendCmd(RetroCmdFile, "NekoSprint", "1"))
+
+    ; LEFT TAB 4: KILROY REMOTE
+    PrankGui.SetFont("s8 Bold cFBBF24", "Segoe UI")
+    AddL(4, "GroupBox", "x132 y50 w302 h116", "Kilroy Position & Master Controls")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    AddL(4, "Text", "x140 y68 w82", "Peek Height:")
+    TxtHeight := AddL(4, "Text", "x224 y68 w30", peekHeight)
+    SldHeight := AddL(4, "Slider", "x256 y65 w170 h18 Range20-200 ToolTip", peekHeight)
+    SldHeight.OnEvent("Change", UpdateKilroySettings)
+
+    AddL(4, "Text", "x140 y90 w82", "Image Size:")
+    TxtWidth := AddL(4, "Text", "x224 y90 w30", imgWidth)
+    SldWidth := AddL(4, "Slider", "x256 y87 w170 h18 Range100-400 ToolTip", imgWidth)
+    SldWidth.OnEvent("Change", UpdateKilroySettings)
+
+    AddL(4, "Text", "x140 y112 w82", "Hand Overlap:")
+    TxtCut := AddL(4, "Text", "x224 y112 w30", handCut "%")
+    SldCut := AddL(4, "Slider", "x256 y109 w170 h18 Range10-90 ToolTip", handCut)
+    SldCut.OnEvent("Change", UpdateKilroySettings)
+
+    BtnToggleVM := AddL(4, "Button", "x140 y134 w92 h24", "Force VM Peek")
+    BtnToggleVM.OnEvent("Click", ToggleKilroyVM)
+
+    BtnAutoChat := AddL(4, "Button", "x236 y134 w96 h24", "Auto-Chat: OFF")
+    BtnAutoChat.OnEvent("Click", ToggleKilroyAutoChat)
+
+    BtnPower := AddL(4, "Button", "x336 y134 w90 h24", kilroyOn ? "Kilroy: ON" : "Kilroy: OFF")
+    BtnPower.OnEvent("Click", ToggleKilroyPower)
+
+    PrankGui.SetFont("s8 Bold c38BDF8", "Segoe UI")
+    AddL(4, "GroupBox", "x132 y170 w302 h188", "Kilroy Speech & Saved Lines")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    EdtLiveSay  := AddL(4, "Edit", "x140 y188 w224 Background27272A cFFFFFF")
+
+    BtnSendLive := AddL(4, "Button", "x368 y187 w58 h23", "💬 Say")
+    BtnSendLive.OnEvent("Click", SendKilroyLiveText)
+
+    LstLines := AddL(4, "ListBox", "x140 y216 w286 h104 Background27272A cFFFFFF")
+    LstLines.OnEvent("DoubleClick", SendKilroySelectedLine)
+
+    BtnSaySelected := AddL(4, "Button", "x140 y324 w140 h24", "🗣️ Say Selected")
+    BtnSaySelected.OnEvent("Click", SendKilroySelectedLine)
+
+    BtnClearBubble := AddL(4, "Button", "x286 y324 w140 h24", "🚫 Hide Bubble")
+    BtnClearBubble.OnEvent("Click", ClearKilroyBubble)
+
+    PrankGui.SetFont("s8 Bold c34D399", "Segoe UI")
+    AddL(4, "GroupBox", "x132 y362 w302 h84", "Bulk Add Lines (One per row)")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    EdtBulk    := AddL(4, "Edit", "x140 y379 w286 h34 Multi WantReturn Background27272A cFFFFFF")
+    BtnAddBulk := AddL(4, "Button", "x140 y416 w286 h22", "➕ Add Bulk Lines to List")
+    BtnAddBulk.OnEvent("Click", AddKilroyBulkLines)
+
+    ; RIGHT TAB 1 (TAB 5): DESKTOP DESTROYER
+    PrankGui.SetFont("s9 Bold c34D399", "Segoe UI")
+    AddR(1, "GroupBox", "x462 y52 w304 h220", "Classic 90s Desktop Wrecking Toys")
+    PrankGui.SetFont("s9 Norm cE4E4E7", "Segoe UI")
+
+    BtnTermites := AddR(1, "Button", "x474 y82 w280 h36", "🐜 Unleash Screen Termites")
+    BtnHammer   := AddR(1, "Button", "x474 y124 w280 h36", "🔨 Smash Screen (Cracks)")
+    BtnFlame    := AddR(1, "Button", "x474 y166 w280 h36", "🔥 Flamethrower Scorch")
+    BtnChainsaw := AddR(1, "Button", "x474 y208 w280 h36", "🪚 Chainsaw Slash")
+
+    BtnTermites.OnEvent("Click", (*) => SendCmd(RetroCmdFile, "Destroy", "termites"))
+    BtnHammer.OnEvent("Click",   (*) => SendCmd(RetroCmdFile, "Destroy", "hammer"))
+    BtnFlame.OnEvent("Click",    (*) => SendCmd(RetroCmdFile, "Destroy", "flame"))
+    BtnChainsaw.OnEvent("Click", (*) => SendCmd(RetroCmdFile, "Destroy", "chainsaw"))
+
+    ; RIGHT TAB 2 (TAB 6): BAD DOG!
+    PrankGui.SetFont("s8 Bold cA78BFA", "Segoe UI")
+    AddR(2, "GroupBox", "x462 y50 w304 h54", "Owner Discipline")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+    DdlDiscipline := AddR(2, "DropDownList", "x472 y70 w130 Choose2 Background27272A cFFFFFF", ["Lenient", "Moderate", "Strict"])
+    BtnYellNow    := AddR(2, "Button", "x610 y68 w146 h26", "🗣️ Yell 'BAD DOG!'")
+
+    DdlDiscipline.OnEvent("Change", (*) => SendCmd(BadDogCmdFile, "Discipline", DdlDiscipline.Text))
+    BtnYellNow.OnEvent("Click",     (*) => SendCmd(BadDogCmdFile, "Action", "yell"))
+
+    PrankGui.SetFont("s8 Bold cFBBF24", "Segoe UI")
+    AddR(2, "GroupBox", "x462 y108 w304 h58", "Bad Dog Master Control")
+    PrankGui.SetFont("s9 Bold", "Segoe UI")
+    BtnToggleDog := AddR(2, "Button", "x472 y126 w284 h32", "🔴 BAD DOG OFF (Release!)")
+    BtnToggleDog.OnEvent("Click", ToggleDogPower)
+
+    PrankGui.SetFont("s8 Bold c38BDF8", "Segoe UI")
+    AddR(2, "GroupBox", "x462 y170 w304 h218", "Force Immediate Chaos")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    BtnDogChew    := AddR(2, "Button", "x472 y190 w284 h30", "⚡ Chew Screen Wires (Glitch!)")
+    BtnDogPoop    := AddR(2, "Button", "x472 y226 w138 h30", "💩 Poop + Tracks")
+    BtnDogPee     := AddR(2, "Button", "x618 y226 w138 h30", "💦 Pee Puddle")
+    BtnDogTugFile := AddR(2, "Button", "x472 y262 w138 h30", "🦴 Yank File")
+    BtnDogTugWin  := AddR(2, "Button", "x618 y262 w138 h30", "🪟 Shake Window")
+    BtnDogDig     := AddR(2, "Button", "x472 y298 w138 h30", "🕳️ Dig Bone")
+    BtnDogBark    := AddR(2, "Button", "x618 y298 w138 h30", "🐕 Bark (WOOF!)")
+    BtnClearDog   := AddR(2, "Button", "x472 y342 w284 h34", "🧹 Clean Up All Dog Mess")
+
+    BtnDogChew.OnEvent("Click",    (*) => TriggerDogMischief("chewwires"))
+    BtnDogPoop.OnEvent("Click",    (*) => TriggerDogMischief("poop"))
+    BtnDogPee.OnEvent("Click",     (*) => TriggerDogMischief("pee"))
+    BtnDogTugFile.OnEvent("Click", (*) => TriggerDogMischief("tugfile"))
+    BtnDogTugWin.OnEvent("Click",  (*) => TriggerDogMischief("tugwin"))
+    BtnDogDig.OnEvent("Click",     (*) => TriggerDogMischief("dig"))
+    BtnDogBark.OnEvent("Click",    (*) => TriggerDogMischief("bark"))
+    BtnClearDog.OnEvent("Click",   (*) => SendCmd(BadDogCmdFile, "ClearProps", "1"))
+
+    ; RIGHT TAB 3 (TAB 7): DESKTOP GOOSE
+    PrankGui.SetFont("s8 Bold cFBBF24", "Segoe UI")
+    AddR(3, "GroupBox", "x462 y50 w304 h52", "Goose Master Control")
+    PrankGui.SetFont("s9 Bold", "Segoe UI")
+    BtnToggleGoose := AddR(3, "Button", "x472 y68 w284 h28", "🔴 GOOSE OFF (Unleash!)")
+    BtnToggleGoose.OnEvent("Click", ToggleGoosePower)
+
+    PrankGui.SetFont("s8 Bold cA78BFA", "Segoe UI")
+    AddR(3, "GroupBox", "x462 y106 w304 h226", "Goose Speech List (Double-Click)")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    LbPhrases := AddR(3, "ListBox", "x472 y124 w284 h106 Background27272A cFFFFFF")
+    LbPhrases.OnEvent("DoubleClick", SendSelectedPhrase)
+
+    BtnSendSel   := AddR(3, "Button", "x472 y234 w90 h24", "🦢 Say")
+    BtnRemoveSel := AddR(3, "Button", "x568 y234 w90 h24", "🗑️ Del")
+    BtnFillBig   := AddR(3, "Button", "x664 y234 w92 h24", "📚 Presets")
+    BtnSendSel.OnEvent("Click", SendSelectedPhrase)
+    BtnRemoveSel.OnEvent("Click", RemoveSelectedPhrase)
+    BtnFillBig.OnEvent("Click", FillBigPresetList)
+
+    EdtNewPhrase := AddR(3, "Edit", "x472 y264 w284 Background27272A cFFFFFF", "")
+
+    ChkGooseTts := AddR(3, "Checkbox", "x472 y296 w82 Checked", "TTS Voice")
+    BtnAddOnly  := AddR(3, "Button", "x560 y292 w94 h26", "➕ Add")
+    BtnSayNow   := AddR(3, "Button", "x660 y292 w96 h26", "💬 Say Now")
+    BtnAddOnly.OnEvent("Click", AddPhraseToList)
+    BtnSayNow.OnEvent("Click", SendTypedPhrase)
+
+    PrankGui.SetFont("s8 Bold c38BDF8", "Segoe UI")
+    AddR(3, "GroupBox", "x462 y336 w304 h106", "Goose Chaos & Cleanup")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    BtnStealCursor := AddR(3, "Button", "x472 y354 w90 h28", "🖱️ Steal")
+    BtnDragNote    := AddR(3, "Button", "x568 y354 w90 h28", "📝 Note")
+    BtnCharge      := AddR(3, "Button", "x664 y354 w92 h28", "💨 Chase")
+    BtnClearGoose  := AddR(3, "Button", "x472 y390 w284 h38", "🧹 Clear Footprints & Notes")
+
+    BtnStealCursor.OnEvent("Click", (*) => TriggerGoose("steal"))
+    BtnDragNote.OnEvent("Click",    (*) => TriggerGoose("note"))
+    BtnCharge.OnEvent("Click",      (*) => TriggerGoose("chase"))
+    BtnClearGoose.OnEvent("Click",  (*) => SendGooseCmd("ClearAll", "1"))
+
+    ; GLOBAL EMERGENCY STOP & CLEAR BUTTON
     PrankGui.SetFont("s10 Bold", "Segoe UI")
-    BtnStopAll := PrankGui.Add("Button", "x15 y430 w465 h36", "🛑 STOP && CLEAR ALL PRANKS ON VM")
+    BtnKillAll := PrankGui.Add("Button", "x12 y464 w874 h38", "🛑 STOP & CLEAR ALL PRANKS, WIN11, POPUPS, KILROY, CAT, DOG & GOOSE")
+    BtnKillAll.OnEvent("Click", KillEverything)
 
-    PrankCtrls["Win11Update"].OnEvent("Click", (*) => (PrankCtrls["Win11Update"].Value ? PrankCtrls["Win11BSOD"].Value := 0 : 0, SyncPranks()))
-    PrankCtrls["Win11BSOD"].OnEvent("Click", (*) => (PrankCtrls["Win11BSOD"].Value ? PrankCtrls["Win11Update"].Value := 0 : 0, SyncPranks()))
-    PrankCtrls["EdtUpdatePct"].OnEvent("Change", (*) => SyncPranks())
-    PrankCtrls["DdlStopCode"].OnEvent("Change", (*) => SyncPranks())
-
-    for key in [
-        "ScreenCrack", "DvdBounce", "ScreenFlicker", "CurtainFlip",
-        "GravityMouse", "MagneticStart", "CursorTrail", "RandomClicks",
-        "AutoGaslight", "StickyCaps", "PhantomBS", "Typewriter",
-        "ShrinkWin", "VolRoller"
-    ] {
-        PrankCtrls[key].OnEvent("Click", (*) => SyncPranks())
-    }
-
-    BtnNotepadGhost.OnEvent("Click", (*) => SendOneShotPrank("notepad_ghost"))
-    BtnEjectTray.OnEvent("Click", (*) => SendOneShotPrank("eject_cd"))
-    BtnStopAll.OnEvent("Click", StopAllPranks)
+    StatusBar := PrankGui.Add("StatusBar", , "Ready. Connected to " ConfigDir)
     PrankGui.OnEvent("Close", ClosePrankControllerGui)
 
-    PrankGui.Show("w495 h480")
-    SyncPranks()
+    ChkWin11Update.OnEvent("Click", (*) => (ChkWin11Update.Value ? ChkWin11BSOD.Value := 0 : 0, SyncPrankState()))
+    ChkWin11BSOD.OnEvent("Click",   (*) => (ChkWin11BSOD.Value ? ChkWin11Update.Value := 0 : 0, SyncPrankState()))
+    EdtUpdatePct.OnEvent("Change", SyncPrankState)
+    DdlStopCode.OnEvent("Change", SyncPrankState)
+
+    for ctrl in [
+        ChkScreenCrack, ChkDvdBounce, ChkScreenFlicker, ChkCurtainFlip,
+        ChkGravityMouse, ChkMagneticStart, ChkCursorTrail, ChkRandomClicks,
+        ChkAutoGaslight, ChkStickyCaps, ChkPhantomBS, ChkTypewriter,
+        ChkShrinkWin, ChkVolRoller
+    ] {
+        ctrl.OnEvent("Click", SyncPrankState)
+    }
+
+    BtnNotepadGhost.OnEvent("Click", (*) => SendOneShotAction("notepad_ghost"))
+    BtnEjectTray.OnEvent("Click",    (*) => SendOneShotAction("eject_cd"))
+
+    PrankStopAllFn := KillEverything
+    LoadPhrasesFromFile()
+    LoadKilroyLinesToList()
+    SelectLeftTab(1)
+    SelectRightTab(1)
+    PrankGui.Show("w898 h532")
+    SyncPrankState()
+
+    CheckVirtualBoxStatus()
+    SetTimer(CheckVirtualBoxStatus, 3000)
+    SelectLeftTab(idx) {
+        for i, btn in LeftTabBtns {
+            isSel := (i = idx)
+            btn.Opt(isSel ? "Background2563EB" : "Background27272A")
+            btn.SetFont(isSel ? "s8 Bold cFFFFFF" : "s8 Bold cEF4444", "Segoe UI")
+            btn.Redraw()
+            for c in LeftTabCtrls[i]
+                c.Visible := isSel
+        }
+    }
+
+    SelectRightTab(idx) {
+        for i, btn in RightTabBtns {
+            isSel := (i = idx)
+            btn.Opt(isSel ? "Background2563EB" : "Background27272A")
+            btn.SetFont(isSel ? "s8 Bold cFFFFFF" : "s8 Bold cEF4444", "Segoe UI")
+            btn.Redraw()
+            for c in RightTabCtrls[i]
+                c.Visible := isSel
+        }
+    }
+
+    CheckVirtualBoxStatus(*) {
+        if !IsObject(PrankGui)
+            return
+        if WinExist("ahk_exe VirtualBoxVM.exe")
+            BtnFocusVBox.Text := "🟢 Focus VBox"
+        else
+            BtnFocusVBox.Text := "🚀 Open VBox"
+    }
+
+    FocusOrLaunchVirtualBox(*) {
+        if WinExist("ahk_exe VirtualBoxVM.exe")
+            WinActivate("ahk_exe VirtualBoxVM.exe")
+        else if FileExist("C:\Program Files\Oracle\VirtualBox\VirtualBox.exe")
+            Run("C:\Program Files\Oracle\VirtualBox\VirtualBox.exe")
+    }
+
+    SyncPrankState(*) {
+        try {
+            IniWrite(ChkScreenCrack.Value,   PrankFile, "Chaos", "ScreenCrack")
+            IniWrite(ChkDvdBounce.Value,     PrankFile, "Chaos", "DvdBounce")
+            IniWrite(ChkScreenFlicker.Value, PrankFile, "Chaos", "ScreenFlicker")
+            IniWrite(ChkCurtainFlip.Value,   PrankFile, "Chaos", "CurtainFlip")
+
+            IniWrite(ChkGravityMouse.Value,  PrankFile, "Chaos", "GravityMouse")
+            IniWrite(ChkMagneticStart.Value, PrankFile, "Chaos", "MagneticStart")
+            IniWrite(ChkCursorTrail.Value,   PrankFile, "Chaos", "CursorTrail")
+            IniWrite(ChkRandomClicks.Value,  PrankFile, "Chaos", "RandomClicks")
+
+            IniWrite(ChkAutoGaslight.Value,  PrankFile, "Chaos", "AutoGaslight")
+            IniWrite(ChkStickyCaps.Value,    PrankFile, "Chaos", "StickyCaps")
+            IniWrite(ChkPhantomBS.Value,     PrankFile, "Chaos", "PhantomBS")
+            IniWrite(ChkTypewriter.Value,    PrankFile, "Chaos", "Typewriter")
+
+            IniWrite(ChkShrinkWin.Value,     PrankFile, "Chaos", "ShrinkWin")
+            IniWrite(ChkVolRoller.Value,     PrankFile, "Chaos", "VolRoller")
+
+            pct := IsInteger(EdtUpdatePct.Value) ? Integer(EdtUpdatePct.Value) : 14
+            IniWrite(ChkWin11Update.Value,   PrankFile, "Chaos", "Win11Update")
+            IniWrite(pct,                    PrankFile, "Chaos", "UpdatePct")
+            IniWrite(ChkWin11BSOD.Value,     PrankFile, "Chaos", "Win11BSOD")
+            IniWrite(DdlStopCode.Text,       PrankFile, "Chaos", "StopCode")
+        } catch as err {
+            StatusBar.SetText("Sync Error: " err.Message)
+        }
+    }
+
+    SendOneShotAction(actionName) {
+        try {
+            IniWrite(actionName, PrankFile, "Chaos", "Action")
+            IniWrite(A_TickCount, PrankFile, "Chaos", "CmdID")
+            StatusBar.SetText("Triggered: " actionName " (" FormatTime(, "HH:mm:ss") ")")
+        }
+    }
+
+    ToggleNekoPower(*) {
+        NekoActive := !NekoActive
+        if (NekoActive) {
+            BtnToggleNeko.Text := "🟢 NEKO CAT IS LOOSE! (Click to Recall)"
+            SendCmd(RetroCmdFile, "NekoActive", "1")
+        } else {
+            BtnToggleNeko.Text := "🔴 NEKO CAT OFF (Release!)"
+            SendCmd(RetroCmdFile, "NekoActive", "0")
+        }
+    }
+
+    ToggleDogPower(*) {
+        DogRunning := !DogRunning
+        if (DogRunning) {
+            BtnToggleDog.Text := "🟢 BAD DOG IS LOOSE! (Click to Recall)"
+            SendCmd(BadDogCmdFile, "SetActive", "1")
+        } else {
+            BtnToggleDog.Text := "🔴 BAD DOG OFF (Release!)"
+            SendCmd(BadDogCmdFile, "SetActive", "0")
+        }
+    }
+
+    TriggerDogMischief(ActionName) {
+        if (!DogRunning) {
+            DogRunning := true
+            BtnToggleDog.Text := "🟢 BAD DOG IS LOOSE! (Click to Recall)"
+        }
+        SendCmd(BadDogCmdFile, "Action", ActionName)
+    }
+
+    KillEverything(*) {
+        for ctrl in [
+            ChkScreenCrack, ChkDvdBounce, ChkScreenFlicker, ChkCurtainFlip,
+            ChkGravityMouse, ChkMagneticStart, ChkCursorTrail, ChkRandomClicks,
+            ChkAutoGaslight, ChkStickyCaps, ChkPhantomBS, ChkTypewriter,
+            ChkShrinkWin, ChkVolRoller, ChkWin11Update, ChkWin11BSOD
+        ] {
+            ctrl.Value := 0
+        }
+        SyncPrankState()
+        SendOneShotAction("stop_all")
+
+        kilroyOn := false
+        BtnPower.Text := "Kilroy: OFF"
+        if !FileExist(KilroyOffFile)
+            try FileAppend("1", KilroyOffFile)
+
+        vmForced := false
+        BtnToggleVM.Text := "Force VM Peek"
+        TryDelete(KilroyFlagFile)
+
+        autoChatter := false
+        BtnAutoChat.Text := "Auto-Chat: OFF"
+        SetTimer(KilroyAutoChatTick, 0)
+        ClearKilroyBubble()
+
+        NekoActive := false
+        BtnToggleNeko.Text := "🔴 NEKO CAT OFF (Release!)"
+        SendCmd(RetroCmdFile, "KillAll", "1")
+
+        DogRunning := false
+        BtnToggleDog.Text := "🔴 BAD DOG OFF (Release!)"
+        SendCmd(BadDogCmdFile, "SetActive", "0")
+        Sleep(40)
+        SendCmd(BadDogCmdFile, "ClearProps", "1")
+
+        GooseActive := false
+        BtnToggleGoose.Text := "🔴 GOOSE OFF (Unleash!)"
+        SendGooseCmd("SetActive", "0")
+        Sleep(40)
+        SendGooseCmd("ClearAll", "1")
+
+        StatusBar.SetText("STOPPED & CLEARED EVERYTHING! (" FormatTime(, "HH:mm:ss") ")")
+    }
+
+    SendCmd(TargetFile, Action, Val) {
+        Clean := StrReplace(StrReplace(Val, "`r", " "), "`n", " ")
+        Line  := Action "=" Clean
+        Loop 15 {
+            if !FileExist(TargetFile)
+                break
+            Sleep(25)
+        }
+        try {
+            if FileExist(TargetFile)
+                FileDelete(TargetFile)
+            FileAppend(Line "`r`n", TargetFile, "UTF-8")
+            StatusBar.SetText("Sent: " Line " (" FormatTime(, "HH:mm:ss") ")")
+        } catch as err {
+            StatusBar.SetText("Error: " err.Message)
+        }
+    }
+
+    BrowseFolder(*) {
+        Sel := DirSelect("*" ConfigDir, 3, "Select C:\VMControl\Config Folder")
+        if (Sel != "") {
+            ConfigDir       := Sel
+            SharedDir       := Sel
+            PrankFile       := ConfigDir "\pranks_state.ini"
+            RetroCmdFile    := ConfigDir "\retro_cmd.txt"
+            BadDogCmdFile   := ConfigDir "\baddog_cmd.txt"
+            GooseCmdFile    := ConfigDir "\goose_cmd.txt"
+            PhrasesFile     := ConfigDir "\goose_phrases.txt"
+            KilroyIniFile   := ConfigDir "\kilroy_settings.ini"
+            KilroyLinesFile := ConfigDir "\kilroy_lines.txt"
+            KilroySayFile   := ConfigDir "\kilroy_say.txt"
+            KilroyFlagFile  := ConfigDir "\kilroy_trigger.txt"
+            KilroyOffFile   := ConfigDir "\kilroy_off.txt"
+            EdtPath.Value   := ConfigDir
+            LoadKilroyLinesToList()
+            LoadPhrasesFromFile()
+        }
+    }
+
+    ; --- KILROY FUNCTIONS ---
+    UpdateKilroySettings(*) {
+        peekHeight := SldHeight.Value
+        imgWidth   := SldWidth.Value
+        handCut    := SldCut.Value
+        TxtHeight.Text := peekHeight
+        TxtWidth.Text  := imgWidth
+        TxtCut.Text    := handCut "%"
+        try {
+            IniWrite(peekHeight, KilroyIniFile, "Settings", "PeekHeight")
+            IniWrite(imgWidth,   KilroyIniFile, "Settings", "ImgWidth")
+            IniWrite(handCut,    KilroyIniFile, "Settings", "HandCut")
+        }
+    }
+
+    ToggleKilroyVM(*) {
+        vmForced := !vmForced
+        if (vmForced) {
+            if !FileExist(KilroyFlagFile)
+                try FileAppend("1", KilroyFlagFile)
+            BtnToggleVM.Text := "Hide VM Peek"
+            StatusBar.SetText("Kilroy VM Peek forced ON")
+        } else {
+            TryDelete(KilroyFlagFile)
+            BtnToggleVM.Text := "Force VM Peek"
+            StatusBar.SetText("Kilroy VM Peek hidden")
+        }
+    }
+
+    ToggleKilroyPower(*) {
+        kilroyOn := !kilroyOn
+        if (kilroyOn) {
+            TryDelete(KilroyOffFile)
+            BtnPower.Text := "Kilroy: ON"
+            StatusBar.SetText("Kilroy enabled in VM")
+        } else {
+            if !FileExist(KilroyOffFile)
+                try FileAppend("1", KilroyOffFile)
+            BtnPower.Text := "Kilroy: OFF"
+            StatusBar.SetText("Kilroy disabled in VM")
+        }
+    }
+
+    ToggleKilroyAutoChat(*) {
+        autoChatter := !autoChatter
+        if (autoChatter) {
+            BtnAutoChat.Text := "Auto-Chat: ON"
+            SetTimer(KilroyAutoChatTick, 8000)
+            KilroyAutoChatTick()
+        } else {
+            BtnAutoChat.Text := "Auto-Chat: OFF"
+            SetTimer(KilroyAutoChatTick, 0)
+        }
+    }
+
+    KilroyAutoChatTick() {
+        items := ControlGetItems(LstLines.Hwnd)
+        if (items.Length > 0)
+            SayKilroyLine(items[Random(1, items.Length)])
+    }
+
+    LoadKilroyLinesToList() {
+        LstLines.Delete()
+        if !FileExist(KilroyLinesFile)
+            return
+        raw := FileRead(KilroyLinesFile, "UTF-8")
+        for line in StrSplit(raw, "`n", "`r") {
+            clean := Trim(line)
+            if (clean != "")
+                LstLines.Add([clean])
+        }
+    }
+
+    SendKilroyLiveText(*) {
+        txt := Trim(EdtLiveSay.Value)
+        if (txt != "") {
+            SayKilroyLine(txt)
+            EdtLiveSay.Value := ""
+        }
+    }
+
+    SendKilroySelectedLine(*) {
+        if (LstLines.Text != "")
+            SayKilroyLine(LstLines.Text)
+    }
+
+    SayKilroyLine(txt) {
+        TryDelete(KilroySayFile)
+        try FileAppend(txt, KilroySayFile, "UTF-8")
+        StatusBar.SetText("Kilroy says: " txt)
+    }
+
+    ClearKilroyBubble(*) {
+        TryDelete(KilroySayFile)
+
+        try FileAppend("CLEAR", KilroySayFile, "UTF-8")
+        StatusBar.SetText("Kilroy bubble hidden")
+    }
+
+    AddKilroyBulkLines(*) {
+        raw := Trim(EdtBulk.Value)
+        if (raw = "")
+            return
+        added := 0
+        for line in StrSplit(raw, "`n", "`r") {
+            clean := Trim(line)
+            if (clean != "") {
+                try FileAppend("`n" clean, KilroyLinesFile, "UTF-8")
+                added++
+            }
+        }
+        EdtBulk.Value := ""
+        LoadKilroyLinesToList()
+        StatusBar.SetText("Added " added " Kilroy lines!")
+    }
+
+    TryDelete(path) {
+        try FileDelete(path)
+    }
+
+    ; --- GOOSE PHRASE LIST & CONTROL FUNCTIONS ---
+    GetBigPresetArray() {
+        return [
+            "HONK! Peace was never an option!",
+            "HONK! I stole your mouse cursor! Give me bread to get it back!",
+            "Nice try scammer, you are inside a VirtualBox VM!",
+            "HONK! Why are you opening Command Prompt?!",
+            "Typing 'tree' in CMD does not scan for hackers! HONK!",
+            "No Google Play or Target gift cards for you today!",
+            "HONK! Stop trying to turn my screen black!",
+            "Your 'Microsoft Support' session belongs to the goose now.",
+            "HONK! Are you really reading from a scam script right now?",
+            "I am tracking muddy footprints all over your fake bank page! HONK!",
+            "HONK! Why are you opening Event Viewer? There are no errors here!",
+            "Excuse me sir, I am a goose and even I know that's a scam!",
+            "HONK! Keep moving your mouse, I love playing tug-of-war!",
+            "Alert: Reverse IP trace complete. The goose knows where you live! HONK!",
+            "HONK! Do not redeem the card! DO NOT REDEEM IT!",
+            "I just chewed through your AnyDesk connection! HONK!",
+            "HONK! Put your manager on the phone, I want to honk at him too!",
+            "This computer is protected by Goose Security 2027. HONK!",
+            "HONK! Why are you sweating? Is it getting hot in the call center?",
+            "Goodbye scammer! Thanks for wasting your time with a goose! HONK!"
+        ]
+    }
+
+    LoadPhrasesFromFile() {
+        LbPhrases.Delete()
+        if !FileExist(PhrasesFile) {
+            FillBigPresetList()
+            return
+        }
+        Raw := FileRead(PhrasesFile, "UTF-8")
+        Count := 0
+        for Line in StrSplit(Raw, "`n", "`r") {
+            Clean := Trim(Line)
+            if (Clean != "") {
+                LbPhrases.Add([Clean])
+                Count++
+            }
+        }
+        if (Count = 0)
+            FillBigPresetList()
+    }
+
+    SavePhrasesToFile() {
+        Items := ControlGetItems(LbPhrases.Hwnd)
+        OutText := ""
+        for Item in Items
+            OutText .= Item "`r`n"
+        try {
+            if FileExist(PhrasesFile)
+                FileDelete(PhrasesFile)
+            FileAppend(OutText, PhrasesFile, "UTF-8")
+        }
+    }
+
+    FillBigPresetList(*) {
+        Presets := GetBigPresetArray()
+        Existing := Map()
+        for Item in ControlGetItems(LbPhrases.Hwnd)
+            Existing[Item] := true
+
+        Added := 0
+        for Line in Presets {
+            if !Existing.Has(Line) {
+                LbPhrases.Add([Line])
+                Added++
+            }
+        }
+        SavePhrasesToFile()
+        StatusBar.SetText("Added " Added " preset lines to your Goose list!")
+    }
+
+    AddPhraseToList(*) {
+        Txt := Trim(EdtNewPhrase.Value)
+        if (Txt = "")
+            return
+        LbPhrases.Add([Txt])
+        SavePhrasesToFile()
+        EdtNewPhrase.Value := ""
+        EdtNewPhrase.Focus()
+        StatusBar.SetText("Added to list: " Txt)
+    }
+
+    RemoveSelectedPhrase(*) {
+        Idx := LbPhrases.Value
+        if (!Idx || Idx = 0) {
+            StatusBar.SetText("Select a line in the list first to remove it.")
+            return
+        }
+        RemovedText := LbPhrases.Text
+        LbPhrases.Delete(Idx)
+        SavePhrasesToFile()
+        StatusBar.SetText("Removed: " RemovedText)
+    }
+
+    SendSelectedPhrase(*) {
+        Txt := Trim(LbPhrases.Text)
+        if (Txt = "") {
+            StatusBar.SetText("Click a line in the list first!")
+            return
+        }
+        if (!GooseActive) {
+            GooseActive := true
+            BtnToggleGoose.Text := "🟢 GOOSE IS LOOSE! (Click to Recall)"
+        }
+        SpeakFlag := ChkGooseTts.Value ? "1" : "0"
+        SendGooseCmd("Say", SpeakFlag "|" Txt)
+    }
+
+    SendTypedPhrase(*) {
+        Txt := Trim(EdtNewPhrase.Value)
+        if (Txt = "") {
+            SendSelectedPhrase()
+            return
+        }
+        if (!GooseActive) {
+            GooseActive := true
+            BtnToggleGoose.Text := "🟢 GOOSE IS LOOSE! (Click to Recall)"
+        }
+        SpeakFlag := ChkGooseTts.Value ? "1" : "0"
+        SendGooseCmd("Say", SpeakFlag "|" Txt)
+        EdtNewPhrase.Value := ""
+        EdtNewPhrase.Focus()
+    }
+
+    ToggleGoosePower(*) {
+        GooseActive := !GooseActive
+        if (GooseActive) {
+            BtnToggleGoose.Text := "🟢 GOOSE IS LOOSE! (Click to Recall)"
+            SendGooseCmd("SetActive", "1")
+        } else {
+            BtnToggleGoose.Text := "🔴 GOOSE OFF (Unleash!)"
+            SendGooseCmd("SetActive", "0")
+        }
+    }
+
+    TriggerGoose(ActionName) {
+        if (!GooseActive) {
+            GooseActive := true
+            BtnToggleGoose.Text := "🟢 GOOSE IS LOOSE! (Click to Recall)"
+        }
+        SendGooseCmd("Action", ActionName)
+    }
+
+    SendGooseCmd(Action, Val) {
+        SendCmd(GooseCmdFile, Action, Val)
+    }
 }
 
 ClosePrankControllerGui(*) {
-    global PrankGui, PrankCtrls
+    global PrankGui, PrankStopAllFn
     if (IsSet(PrankGui) && IsObject(PrankGui)) {
         PrankGui.Destroy()
         PrankGui := ""
-        PrankCtrls := Map()
-    }
-}
-
-SelectPrankConfigFolder(*) {
-    global SharedDir, PrankFile, PrankCtrls
-    sel := DirSelect("*" SharedDir, 3, "Select Shared VM Config Folder")
-    if (sel != "") {
-        SharedDir := sel
-        PrankFile := SharedDir "\pranks_state.ini"
-        if PrankCtrls.Has("EdtPath")
-            PrankCtrls["EdtPath"].Value := SharedDir
-        SyncPranks()
-    }
-}
-
-SyncPranks(*) {
-    global PrankFile, PrankGui, PrankCtrls
-    if !(IsSet(PrankGui) && IsObject(PrankGui))
-        return
-
-    try {
-        for key in [
-            "ScreenCrack", "DvdBounce", "ScreenFlicker", "CurtainFlip",
-            "GravityMouse", "MagneticStart", "CursorTrail", "RandomClicks",
-            "AutoGaslight", "StickyCaps", "PhantomBS", "Typewriter",
-            "ShrinkWin", "VolRoller"
-        ] {
-            IniWrite(PrankCtrls[key].Value, PrankFile, "Chaos", key)
-        }
-
-        pct := IsInteger(PrankCtrls["EdtUpdatePct"].Value) ? Integer(PrankCtrls["EdtUpdatePct"].Value) : 14
-        IniWrite(PrankCtrls["Win11Update"].Value, PrankFile, "Chaos", "Win11Update")
-        IniWrite(pct,                             PrankFile, "Chaos", "UpdatePct")
-        IniWrite(PrankCtrls["Win11BSOD"].Value,   PrankFile, "Chaos", "Win11BSOD")
-        IniWrite(PrankCtrls["DdlStopCode"].Text,  PrankFile, "Chaos", "StopCode")
-    } catch as err {
-        MsgBox("Could not write to " PrankFile "`n" err.Message, "Sync Error", "Iconx")
-    }
-}
-
-SendOneShotPrank(actionName) {
-    global PrankFile
-    try {
-        IniWrite(actionName, PrankFile, "Chaos", "Action")
-        IniWrite(A_TickCount, PrankFile, "Chaos", "CmdID")
+        PrankStopAllFn := ""
     }
 }
 
 StopAllPranks(*) {
-    global PrankFile, PrankGui, PrankCtrls
+    global PrankFile, PrankGui, PrankStopAllFn, SharedDir
+
+    if (IsSet(PrankGui) && IsObject(PrankGui) && IsObject(PrankStopAllFn)) {
+        PrankStopAllFn.Call()
+        return
+    }
+
     keys := [
         "ScreenCrack", "DvdBounce", "ScreenFlicker", "CurtainFlip",
         "GravityMouse", "MagneticStart", "CursorTrail", "RandomClicks",
         "AutoGaslight", "StickyCaps", "PhantomBS", "Typewriter",
         "ShrinkWin", "VolRoller", "Win11Update", "Win11BSOD"
     ]
-
-    if (IsSet(PrankGui) && IsObject(PrankGui)) {
+    try {
         for key in keys
-            PrankCtrls[key].Value := 0
-        SyncPranks()
-    } else {
-        try {
-            for key in keys
-                IniWrite(0, PrankFile, "Chaos", key)
-        }
+            IniWrite(0, PrankFile, "Chaos", key)
+        IniWrite("stop_all", PrankFile, "Chaos", "Action")
+        IniWrite(A_TickCount, PrankFile, "Chaos", "CmdID")
     }
-    SendOneShotPrank("stop_all")
+
+    try FileAppend("1", SharedDir "\kilroy_off.txt")
+    try FileDelete(SharedDir "\kilroy_trigger.txt")
+    try FileAppend("CLEAR", SharedDir "\kilroy_say.txt", "UTF-8")
+    try FileAppend("KillAll=1`r`n", SharedDir "\retro_cmd.txt", "UTF-8")
+    try FileAppend("SetActive=0`r`nClearProps=1`r`n", SharedDir "\baddog_cmd.txt", "UTF-8")
+    try FileAppend("SetActive=0`r`nClearAll=1`r`n", SharedDir "\goose_cmd.txt", "UTF-8")
 }
 
 ; --- Page 11: Unicode Scrambler ---
