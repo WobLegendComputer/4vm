@@ -4072,21 +4072,42 @@ LoadFakePresets() {
         AllFakePresets.Push([P[1], P[2], P[3], P[4], P[5], true])
     }
 
-    Count := Integer(IniRead(FakeErrIniFile, "CustomPresets", "Count", "0"))
-    Loop Count {
-        Sec := "Preset_" A_Index
-        PName := IniRead(FakeErrIniFile, Sec, "Name", "")
-        if (PName != "") {
-            PTitle := IniRead(FakeErrIniFile, Sec, "Title", "")
-            PMsg   := StrReplace(IniRead(FakeErrIniFile, Sec, "Msg", ""), "\n", "`n")
-            PIcon  := Integer(IniRead(FakeErrIniFile, Sec, "Icon", "1"))
-            PBtns  := Integer(IniRead(FakeErrIniFile, Sec, "Btns", "1"))
-            AllFakePresets.Push([PName, PTitle, PMsg, PIcon, PBtns, false])
+    if !FileExist(FakeErrIniFile) {
+        FilterFakeErrorList()
+        return
+    }
+
+    raw := FileRead(FakeErrIniFile, "UTF-8")
+    curr := ""
+
+    for line in StrSplit(raw, "`n", "`r") {
+        trimmed := Trim(line)
+        if (trimmed = "")
+            continue
+
+        if RegExMatch(trimmed, "^\[Preset_\d+\]$") {
+            if (IsObject(curr) && curr.name != "")
+                AllFakePresets.Push([curr.name, curr.title, curr.msg, curr.icon, curr.btns, false])
+            curr := {name: "", title: "", msg: "", icon: 1, btns: 1}
+        } else if IsObject(curr) {
+            if (SubStr(trimmed, 1, 5) = "Name=")
+                curr.name := SubStr(trimmed, 6)
+            else if (SubStr(trimmed, 1, 6) = "Title=")
+                curr.title := SubStr(trimmed, 7)
+            else if (SubStr(trimmed, 1, 4) = "Msg=")
+                curr.msg := StrReplace(SubStr(trimmed, 5), "\n", "`n")
+            else if (SubStr(trimmed, 1, 5) = "Icon=")
+                curr.icon := Integer(SubStr(trimmed, 6) || 1)
+            else if (SubStr(trimmed, 1, 5) = "Btns=")
+                curr.btns := Integer(SubStr(trimmed, 6) || 1)
         }
     }
+    if (IsObject(curr) && curr.name != "")
+        AllFakePresets.Push([curr.name, curr.title, curr.msg, curr.icon, curr.btns, false])
 
     FilterFakeErrorList()
 }
+
 
 FilterFakeErrorList(*) {
     global AllFakePresets, FilteredFakeIndices, LvFakeErrors, EdtFakeSearch, DdlFakeSearchBy
@@ -4234,7 +4255,7 @@ SendCurrentFakeError() {
 }
 
 OpenExpandedFakeErrorList(*) {
-    global ExpandedFakeGui, MyGui, AllFakePresets, EdtFakeSearch, DdlFakeSearchBy
+    global ExpandedFakeGui, MyGui, AllFakePresets, DefaultFakePresets, FakeErrIniFile, EdtFakeSearch, DdlFakeSearchBy
 
     if IsSet(ExpandedFakeGui) && IsObject(ExpandedFakeGui) {
         try {
@@ -4245,29 +4266,34 @@ OpenExpandedFakeErrorList(*) {
 
     expIndices := []
 
-    ExpandedFakeGui := Gui("+AlwaysOnTop +Resize +MaximizeBox +Owner" MyGui.Hwnd, "Fake Errors — Full List View")
+    ExpandedFakeGui := Gui("+AlwaysOnTop +Resize +MaximizeBox +MinSize720x420 +Owner" MyGui.Hwnd, "Fake Errors — Full Resizable List & Importer")
     ExpandedFakeGui.SetFont("s10", "Segoe UI")
     ExpandedFakeGui.BackColor := "1E1E1E"
 
-    DdlExpSearchBy := ExpandedFakeGui.Add("DropDownList", "x14 y11 w185 Choose" (IsSet(DdlFakeSearchBy) ? DdlFakeSearchBy.Value : 1), [
+    DdlExpSearchBy := ExpandedFakeGui.Add("DropDownList", "x14 y11 w165 Choose" (IsSet(DdlFakeSearchBy) ? DdlFakeSearchBy.Value : 1), [
         "All Fields",
         "Preset Name",
         "Window Title",
         "Error Message"
     ])
-    EdtExpSearch := ExpandedFakeGui.Add("Edit", "x207 y11 w360 h26 Background2D2D2D cFFFFFF", IsSet(EdtFakeSearch) ? EdtFakeSearch.Value : "")
-    BtnExpClear  := ExpandedFakeGui.Add("Button", "x575 y10 w80 h28", "Clear")
+    EdtExpSearch := ExpandedFakeGui.Add("Edit", "x187 y11 w360 h26 Background2D2D2D cFFFFFF", IsSet(EdtFakeSearch) ? EdtFakeSearch.Value : "")
+    BtnExpClear  := ExpandedFakeGui.Add("Button", "x555 y10 w75 h28", "Clear")
+    TxtExpCount  := ExpandedFakeGui.Add("Text", "x640 y15 w245 Right cAAAAAA", "0 presets")
 
-    LvExpanded := ExpandedFakeGui.Add("ListView", "x14 y48 w872 h430 Grid -Multi Background252526 cFFFFFF", ["Preset Name", "Window Title", "Error Message", "Type"])
-    LvExpanded.ModifyCol(1, 210)
-    LvExpanded.ModifyCol(2, 180)
-    LvExpanded.ModifyCol(3, 390)
-    LvExpanded.ModifyCol(4, 70)
+    LvExpanded := ExpandedFakeGui.Add("ListView", "x14 y48 w872 h430 Grid -Multi Background252526 cFFFFFF", ["#", "Preset Name", "Window Title", "Error Message", "Type"])
+    LvExpanded.ModifyCol(1, 55)
+    LvExpanded.ModifyCol(2, 200)
+    LvExpanded.ModifyCol(3, 180)
+    LvExpanded.ModifyCol(4, 345)
+    LvExpanded.ModifyCol(5, 70)
 
     ExpandedFakeGui.SetFont("s10 Bold", "Segoe UI")
-    BtnExpSend  := ExpandedFakeGui.Add("Button", "x14 y488 w240 h38", "🚀 Send Selected Error to VM")
-    BtnExpClose := ExpandedFakeGui.Add("Button", "x766 y488 w120 h38", "Close")
+    BtnExpSend   := ExpandedFakeGui.Add("Button", "x14 y488 w220 h38 Default", "🚀 Send Selected to VM")
     ExpandedFakeGui.SetFont("s10 Norm", "Segoe UI")
+    BtnExpImport := ExpandedFakeGui.Add("Button", "x242 y488 w155 h38", "📥 Import INI List...")
+    BtnExpDelete := ExpandedFakeGui.Add("Button", "x405 y488 w130 h38", "🗑️ Delete Custom")
+    BtnExpWipe   := ExpandedFakeGui.Add("Button", "x543 y488 w155 h38", "🧹 Clear All Custom")
+    BtnExpClose  := ExpandedFakeGui.Add("Button", "x766 y488 w120 h38", "Close")
 
     DdlExpSearchBy.OnEvent("Change", RenderExpandedList)
     EdtExpSearch.OnEvent("Change", RenderExpandedList)
@@ -4275,6 +4301,9 @@ OpenExpandedFakeErrorList(*) {
     LvExpanded.OnEvent("Click", SelectInExpanded)
     LvExpanded.OnEvent("DoubleClick", SendFromExpanded)
     BtnExpSend.OnEvent("Click", SendFromExpanded)
+    BtnExpImport.OnEvent("Click", ImportIntoExpanded)
+    BtnExpDelete.OnEvent("Click", DeleteFromExpanded)
+    BtnExpWipe.OnEvent("Click", ClearAllCustomFromExpanded)
     BtnExpClose.OnEvent("Click", CloseExpandedFakeList)
     ExpandedFakeGui.OnEvent("Close", CloseExpandedFakeList)
     ExpandedFakeGui.OnEvent("Size", ResizeExpandedFakeList)
@@ -4295,15 +4324,16 @@ OpenExpandedFakeErrorList(*) {
                 hay := (mode = 2) ? StrLower(item[1])
                      : (mode = 3) ? StrLower(item[2])
                      : (mode = 4) ? StrLower(item[3])
-                     : StrLower(item[1] " " item[2] " " item[3])
+                     : StrLower(idx " " item[1] " " item[2] " " item[3])
                 if !InStr(hay, q)
                     continue
             }
             expIndices.Push(idx)
-            LvExpanded.Add(, item[1], item[2], StrReplace(item[3], "`n", " "), item[6] ? "Built-in" : "Custom")
+            LvExpanded.Add(, idx, item[1], item[2], StrReplace(item[3], "`n", " "), item[6] ? "Built-in" : "Custom")
         }
 
         LvExpanded.Opt("+Redraw")
+        TxtExpCount.Text := "Showing " expIndices.Length " / " AllFakePresets.Length
     }
 
     SelectInExpanded(LV, row) {
@@ -4321,12 +4351,136 @@ OpenExpandedFakeErrorList(*) {
         SendCurrentFakeError()
     }
 
+    ImportIntoExpanded(*) {
+        ExpandedFakeGui.Opt("-AlwaysOnTop")
+        selFile := FileSelect(3, A_ScriptDir, "Select Converted Presets INI File", "INI / Text Files (*.ini; *.txt)")
+        ExpandedFakeGui.Opt("+AlwaysOnTop")
+        if (selFile = "")
+            return
+
+        newRaw := FileRead(selFile, "UTF-8")
+        existingCount := AllFakePresets.Length - DefaultFakePresets.Length
+        outChunks := []
+        curr := ""
+        added := 0
+
+        for line in StrSplit(newRaw, "`n", "`r") {
+            trimmed := Trim(line)
+            if (trimmed = "")
+                continue
+
+            if RegExMatch(trimmed, "^\[Preset_\d+\]$") {
+                if (IsObject(curr) && curr.name != "") {
+                    added++
+                    idx := existingCount + added
+                    outChunks.Push("[Preset_" idx "]`r`nName=" curr.name "`r`nTitle=" curr.title "`r`nMsg=" curr.msg "`r`nIcon=" curr.icon "`r`nBtns=" curr.btns "`r`n`r`n")
+                }
+                curr := {name: "", title: "", msg: "", icon: 1, btns: 1}
+            } else if IsObject(curr) {
+                if (SubStr(trimmed, 1, 5) = "Name=")
+                    curr.name := SubStr(trimmed, 6)
+                else if (SubStr(trimmed, 1, 6) = "Title=")
+                    curr.title := SubStr(trimmed, 7)
+                else if (SubStr(trimmed, 1, 4) = "Msg=")
+                    curr.msg := SubStr(trimmed, 5)
+                else if (SubStr(trimmed, 1, 5) = "Icon=")
+                    curr.icon := Integer(SubStr(trimmed, 6) || 1)
+                else if (SubStr(trimmed, 1, 5) = "Btns=")
+                    curr.btns := Integer(SubStr(trimmed, 6) || 1)
+            }
+        }
+        if (IsObject(curr) && curr.name != "") {
+            added++
+            idx := existingCount + added
+            outChunks.Push("[Preset_" idx "]`r`nName=" curr.name "`r`nTitle=" curr.title "`r`nMsg=" curr.msg "`r`nIcon=" curr.icon "`r`nBtns=" curr.btns "`r`n`r`n")
+        }
+
+        if (added = 0) {
+            MsgBox("No [Preset_X] entries were found in that file.", "Import Failed", "Icon!")
+            return
+        }
+
+        IniWrite(existingCount + added, FakeErrIniFile, "CustomPresets", "Count")
+        mergedStr := "`r`n"
+        for c in outChunks
+            mergedStr .= c
+        FileAppend(mergedStr, FakeErrIniFile, "UTF-8")
+
+        LoadFakePresets()
+        RenderExpandedList()
+        MsgBox("Added " added " error presets to your list!", "Import Complete", 64)
+    }
+
+    DeleteFromExpanded(*) {
+        row := LvExpanded.GetNext(0)
+        if (row = 0 || row > expIndices.Length) {
+            MsgBox("Select a custom error to delete first.", "Nothing Selected", "Icon!")
+            return
+        }
+        realIdx := expIndices[row]
+        if (AllFakePresets[realIdx][6] = true) {
+            MsgBox("Built-in presets cannot be deleted.", "Cannot Delete", "Icon!")
+            return
+        }
+        AllFakePresets.RemoveAt(realIdx)
+        SaveAllCustomBackToIni()
+        LoadFakePresets()
+        RenderExpandedList()
+    }
+
+    ClearAllCustomFromExpanded(*) {
+        ExpandedFakeGui.Opt("-AlwaysOnTop")
+        res := MsgBox("Delete all imported/custom presets and keep only the 6 built-in ones?", "Confirm Clear", "YesNo Icon!")
+        ExpandedFakeGui.Opt("+AlwaysOnTop")
+        if (res != "Yes")
+            return
+
+        try FileDelete(FakeErrIniFile)
+        LoadFakePresets()
+        RenderExpandedList()
+    }
+
+    SaveAllCustomBackToIni() {
+        try FileDelete(FakeErrIniFile)
+        cCount := 0
+        chunks := []
+        for item in AllFakePresets {
+            if (!item[6]) {
+                cCount++
+                chunks.Push("[Preset_" cCount "]`r`nName=" item[1] "`r`nTitle=" item[2] "`r`nMsg=" StrReplace(item[3], "`n", "\n") "`r`nIcon=" item[4] "`r`nBtns=" item[5] "`r`n`r`n")
+            }
+        }
+        if (cCount > 0) {
+            IniWrite(cCount, FakeErrIniFile, "CustomPresets", "Count")
+            str := "`r`n"
+            for c in chunks
+                str .= c
+            FileAppend(str, FakeErrIniFile, "UTF-8")
+        }
+    }
+
     ResizeExpandedFakeList(thisGui, minMax, w, h) {
         if (minMax = -1)
             return
-        LvExpanded.Move(14, 48, w - 28, h - 108)
-        BtnExpSend.Move(14, h - 50, 240, 38)
-        BtnExpClose.Move(w - 134, h - 50, 120, 38)
+        searchW := Max(180, w - 540)
+        EdtExpSearch.Move(187, 11, searchW, 26)
+        BtnExpClear.Move(187 + searchW + 8, 10, 75, 28)
+        TxtExpCount.Move(w - 259, 15, 245, 24)
+
+        lvW := w - 28
+        lvH := h - 108
+        LvExpanded.Move(14, 48, lvW, lvH)
+
+        fixedCols := 55 + 200 + 180 + 70 + 25
+        if (lvW > fixedCols + 100)
+            LvExpanded.ModifyCol(4, lvW - fixedCols)
+
+        btnY := h - 50
+        BtnExpSend.Move(14, btnY, 220, 38)
+        BtnExpImport.Move(242, btnY, 155, 38)
+        BtnExpDelete.Move(405, btnY, 130, 38)
+        BtnExpWipe.Move(543, btnY, 155, 38)
+        BtnExpClose.Move(w - 134, btnY, 120, 38)
     }
 
     CloseExpandedFakeList(*) {
@@ -4336,6 +4490,7 @@ OpenExpandedFakeErrorList(*) {
         }
     }
 }
+
 
 ToggleVMUnfreezeButton(*) {
     global ConfigFile, VMUnfreezeHidden, BtnToggleVMUnfreeze

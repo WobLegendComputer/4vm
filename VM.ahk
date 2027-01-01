@@ -15,11 +15,11 @@ CoordMode("Mouse", "Screen")
 
 ; --- Initialize #HotIf State Globals FIRST ---
 global HostKillAuthorized := false
-global AskPinOnProtect := 1, AdminPin := "1234", UnlockDurationSec := 60, LastRelockID := "", LastClassicState := -1, TempUnlockedUntil := 0, PinPromptOpen := false, HostKillAuthorized := false
 global IsInputLocked := false
 global ActiveScreenMode := ""
 global dlBlocked := false, devBlocked := false
 global MasterActive := 1, ProtectCopyCut := 1, ProtectRename := 1, ProtectDelete := 1, ProtectRecycleBin := 1
+global AskPinOnProtect := 1, AdminPin := "1234", UnlockDurationSec := 60, LastRelockID := "", LastClassicState := -1, TempUnlockedUntil := 0, PinPromptOpen := false
 global AdminPin := "1234", UnlockDurationSec := 60, LastRelockID := "", LastClassicState := -1, TempUnlockedUntil := 0, PinPromptOpen := false
 global CmdActive := 1, OnlyAfterTree := 1, CmdMode := 1, ReplyText := "echo [SECURITY]: 0 Viruses Found!", TreeTriggered := false, TypedBuffer := "", LiveIndex := 0, LastCmdTrollID := "", IsInjecting := false
 global AutoGaslightOn := false, StickyCapsOn := false, PhantomBSOn := false, TypewriterOn := false
@@ -3179,22 +3179,8 @@ global WasClickDropped := false
     winClass := ""
     try winClass := WinGetClass("ahk_id " winId)
 
-    ; --- Protect VM.exe / watchdog.exe / AutoHotkey from being ended in Task Manager ---
-    if (WinActive("ahk_exe taskmgr.exe")) {
-        clickedName := GetClickedMenuItemName(mx, my, winId, winClass)
-        if RegExMatch(clickedName, "i)(End task|Taak beëindigen)") {
-            try {
-                ctrlText := ControlGetText(ControlGetFocus("A"), "A")
-                if RegExMatch(ctrlText, "i)(VM\.exe|watchdog\.exe|AutoHotkey)") {
-                    CheckPassword("End VM Protection Process")
-                    return
-                }
-            }
-        }
-    }
-
-    ; --- Protect Copy, Cut, Rename, Delete & Empty Recycle Bin ---
-    if (winClass = "#32768" || winClass = "XamlExplorerHostIslandWindow" || winClass = "PopupHost" || winClass = "CabinetWClass") {
+    ; --- ONLY run context-menu UIA check when clicking an actual popup context menu ---
+    if (winClass = "#32768" || winClass = "XamlExplorerHostIslandWindow" || winClass = "PopupHost") {
         itemName := GetClickedMenuItemName(mx, my, winId, winClass)
 
         if (itemName != "") {
@@ -3217,6 +3203,16 @@ global WasClickDropped := false
                 Send("{Esc}")
                 CheckPassword(itemName)
                 return
+            }
+            if (WinActive("ahk_exe taskmgr.exe") && RegExMatch(itemName, "i)(End task|Taak beëindigen)")) {
+                try {
+                    ctrlText := ControlGetText(ControlGetFocus("A"), "A")
+                    if RegExMatch(ctrlText, "i)(VM\.exe|watchdog\.exe|AutoHotkey)") {
+                        Send("{Esc}")
+                        CheckPassword("End VM Protection Process")
+                        return
+                    }
+                }
             }
         }
     }
