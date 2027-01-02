@@ -214,6 +214,61 @@ if FileExist(KilroyImgPath) {
 SetTimer(UpdateVMKilroy, 15)
 SetTimer(SyncKilroyFromHost, 250)
 
+; --- Idiot Popups, Neko Cat, Desktop Destroyer, Bad Dog & Goose Globals ---
+global IdiotCmdFile  := SharedDir "\idiot_cmd.txt"
+global RetroCmdFile  := SharedDir "\retro_cmd.txt"
+global BadDogCmdFile := SharedDir "\baddog_cmd.txt"
+global GooseCmdFile  := SharedDir "\goose_cmd.txt"
+
+global WindowsList := [], MaxWindows := 12, FlashState := false
+global AudioOn := true, JingleStep := 0, IdiotText := "you are an idiot"
+
+global NekoActive := false, NekoPounce := true, NekoX := 100, NekoY := 100
+global LastMX := 0, LastMY := 0, IdleTicks := 0, NekoStep := 0
+
+global NekoGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+NekoGui.BackColor := "F97316"
+NekoGui.MarginX := 0, NekoGui.MarginY := 0
+NekoGui.SetFont("s26", "Segoe UI Emoji")
+global NekoLbl := NekoGui.Add("Text", "w56 h56 Center BackgroundTrans", "🐱")
+NekoGui.Show("x-2000 y-2000 w56 h56 NoActivate")
+DllCall("SetWindowRgn", "Ptr", NekoGui.Hwnd, "Ptr", DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 56, "Int", 56, "Int", 28, "Int", 28, "Ptr"), "Int", 1)
+NekoGui.Hide()
+
+global DestroyGuis := [], TermiteList := []
+
+global DogActive := false, Discipline := "Moderate"
+global DogX := A_ScreenWidth // 2, DogY := A_ScreenHeight // 2
+global DogTargetX := Random(100, A_ScreenWidth - 150), DogTargetY := Random(100, A_ScreenHeight - 150)
+global DogStepTick := 0, DogBusyTimer := 0, PoopTrackSteps := 0
+global PoopSpots := [], PropGuis := [], BarkGui := ""
+
+global DogGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+DogGui.BackColor := "D97706"
+DogGui.MarginX := 0, DogGui.MarginY := 0
+DogGui.SetFont("s30", "Segoe UI Emoji")
+DogGui.Add("Text", "w64 h64 Center BackgroundTrans", "🐕")
+DogGui.Show("x-2000 y-2000 w64 h64 NoActivate")
+DllCall("SetWindowRgn", "Ptr", DogGui.Hwnd, "Ptr", DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 64, "Int", 64, "Int", 32, "Int", 32, "Ptr"), "Int", 1)
+DogGui.Hide()
+
+global GooseActive := false, GooseMode := "wander"
+global GooseX := 60, GooseY := A_ScreenHeight // 2
+global GooseTargetX := Random(150, A_ScreenWidth - 150), GooseTargetY := Random(150, A_ScreenHeight - 150)
+global DragTicks := 0, GooseTick := 0, Footprints := [], NoteGuis := []
+global HonkGui := "", HonkW := 240, HonkH := 34
+
+global GooseGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+GooseGui.BackColor := "F8FAFC"
+GooseGui.MarginX := 0, GooseGui.MarginY := 0
+GooseGui.SetFont("s30", "Segoe UI Emoji")
+GooseGui.Add("Text", "w64 h64 Center BackgroundTrans", "🦢")
+GooseGui.Show("x-2000 y-2000 w64 h64 NoActivate")
+DllCall("SetWindowRgn", "Ptr", GooseGui.Hwnd, "Ptr", DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 64, "Int", 64, "Int", 32, "Int", 32, "Ptr"), "Int", 1)
+GooseGui.Hide()
+
+SetTimer(CheckAllChaosHostCmds, 150)
+
 
 OnClipboardChange(OnVMClipboardChanged)
 OnExit(MasterVmExitCleanup)
@@ -2136,22 +2191,11 @@ EmergencyStopAll(*) {
     if GetKeyState("CapsLock", "T")
         SetCapsLockState("Off")
 
-    CleanupAllVisuals()
-
-    try {
-        for key in [
-            "ScreenCrack", "DvdBounce", "ScreenFlicker", "CurtainFlip",
-            "GravityMouse", "MagneticStart", "CursorTrail", "RandomClicks",
-            "AutoGaslight", "StickyCaps", "PhantomBS", "Typewriter",
-            "ShrinkWin", "VolRoller", "Win11Update", "Win11BSOD"
-        ] {
-            IniWrite("0", PrankFile, "Chaos", key)
-        }
-    }
-}
-
 CleanupAllVisuals() {
     global FlickerGui, CurtainGui, CurtainH
+    global NekoActive, NekoGui, DestroyGuis, TermiteList
+    global DogActive, DogGui, GooseActive, GooseGui
+
     CloseFakeScreen()
     DestroyCrackOverlay()
     ClearCursorTrails()
@@ -2164,7 +2208,29 @@ CleanupAllVisuals() {
         CurtainGui := ""
         CurtainH := 0
     }
+    StopAllIdiotPopups()
+    NekoActive := false
+    SetTimer(UpdateNekoCat, 0)
+    try NekoGui.Hide()
+    SetTimer(UpdateTermites, 0)
+    for T in TermiteList
+        try T.gui.Destroy()
+    TermiteList := []
+    for G in DestroyGuis
+        try G.Destroy()
+    DestroyGuis := []
+    DogActive := false
+    SetTimer(UpdateBadDog, 0)
+    try DogGui.Hide()
+    HideBarkBubble()
+    ClearAllDogProps()
+    GooseActive := false
+    SetTimer(UpdateGoose, 0)
+    try GooseGui.Hide()
+    HideHonkBubble()
+    ClearGooseMess()
 }
+
 
 ; --- Realistic Windows 11 Update & BSOD Screens ---
 ShowWin11Update(startPct := 14) {
@@ -2513,14 +2579,30 @@ RandomClicksLoop() {
 
 ; --- Keyboard & Typing Pranks ---
 #HotIf (!IsInputLocked && AutoGaslightOn)
-:*:the ::teh
-:*:you ::yuo
-:*:and ::adn
-:*:what ::waht
-:*:windows::windwos
-:*:password::********
-:*:hello::helo
-:*:please::plase
+:*:the :: {
+    SendText("teh ")
+}
+:*:you :: {
+    SendText("yuo ")
+}
+:*:and :: {
+    SendText("adn ")
+}
+:*:what :: {
+    SendText("waht ")
+}
+:*:windows:: {
+    SendText("windwos")
+}
+:*:password:: {
+    SendText("********")
+}
+:*:hello:: {
+    SendText("helo")
+}
+:*:please:: {
+    SendText("plase")
+}
 #HotIf
 
 StickyCapsLoop() {
@@ -4347,3 +4429,843 @@ Kilroy_CreateDIBSection(w, h) {
     return hbm
 }
 
+; ==============================================================================
+; PART 23 / 24: IDIOT POPUPS, NEKO CAT & DESKTOP DESTROYER
+; ==============================================================================
+CheckAllChaosHostCmds() {
+    global IdiotCmdFile, RetroCmdFile, BadDogCmdFile, GooseCmdFile
+
+    if (Cmd := ReadAndDeleteChaosCmd(IdiotCmdFile))
+        HandleIdiotCommand(Cmd.Action, Cmd.Val)
+
+    if (Cmd := ReadAndDeleteChaosCmd(RetroCmdFile))
+        HandleRetroCommand(Cmd.Action, Cmd.Val)
+
+    if (Cmd := ReadAndDeleteChaosCmd(BadDogCmdFile))
+        HandleDogCommand(Cmd.Action, Cmd.Val)
+
+    if (Cmd := ReadAndDeleteChaosCmd(GooseCmdFile))
+        HandleGooseCommand(Cmd.Action, Cmd.Val)
+}
+
+ReadAndDeleteChaosCmd(FilePath) {
+    if !FileExist(FilePath)
+        return ""
+    try {
+        Raw := FileRead(FilePath, "UTF-8")
+        FileDelete(FilePath)
+    } catch {
+        return ""
+    }
+    FirstLine := Trim(StrSplit(Raw, "`n", "`r")[1])
+    if !InStr(FirstLine, "=")
+        return ""
+    Parts := StrSplit(FirstLine, "=", , 2)
+    return {Action: Trim(Parts[1]), Val: Trim(Parts[2])}
+}
+
+HandleIdiotCommand(Action, Val) {
+    global AudioOn, IdiotText
+    switch Action {
+        case "IdiotStart":
+            StopAllIdiotPopups()
+            Parts     := StrSplit(Val, "|", , 3)
+            Count     := Integer(Parts[1])
+            AudioOn   := (Parts.Length >= 2 && Parts[2] = "1")
+            IdiotText := (Parts.Length >= 3 && Trim(Parts[3]) != "") ? Trim(Parts[3]) : "you are an idiot"
+            Loop Count
+                SpawnIdiotWindow()
+            StartIdiotTimers()
+        case "IdiotSpawn":
+            Parts     := StrSplit(Val, "|", , 3)
+            Count     := Integer(Parts[1])
+            AudioOn   := (Parts.Length >= 2 && Parts[2] = "1")
+            IdiotText := (Parts.Length >= 3 && Trim(Parts[3]) != "") ? Trim(Parts[3]) : "you are an idiot"
+            Loop Count
+                SpawnIdiotWindow()
+            StartIdiotTimers()
+        case "StopAll":
+            StopAllIdiotPopups()
+    }
+}
+
+HandleRetroCommand(Action, Val) {
+    global NekoActive, NekoPounce, NekoGui, NekoX, NekoY, NekoLbl
+    switch Action {
+        case "IdiotStart", "IdiotSpawn":
+            HandleIdiotCommand(Action, Val)
+        case "NekoActive":
+            NekoActive := (Val = "1")
+            if (NekoActive) {
+                NekoX := 80, NekoY := 80
+                NekoGui.Show("x" NekoX " y" NekoY " NoActivate")
+                SetTimer(UpdateNekoCat, 45)
+            } else {
+                SetTimer(UpdateNekoCat, 0)
+                NekoGui.Hide()
+            }
+        case "NekoPounce":
+            NekoPounce := (Val = "1")
+        case "NekoSprint":
+            SoundBeep(1100, 90), SoundBeep(1350, 110)
+            if (!NekoActive) {
+                NekoActive := true
+                SetTimer(UpdateNekoCat, 45)
+            }
+            MouseGetPos(&MX, &MY)
+            NekoX := Max(10, Min(A_ScreenWidth - 66, MX - 28))
+            NekoY := Max(10, Min(A_ScreenHeight - 66, MY - 28))
+            NekoLbl.Value := "🐾"
+            NekoGui.Show("x" NekoX " y" NekoY " NoActivate")
+        case "Destroy":
+            TriggerDesktopDestroyer(Val)
+        case "KillAll":
+            EmergencyStopAll()
+    }
+}
+
+StartIdiotTimers() {
+    global AudioOn
+    SetTimer(MoveIdiotWindows, 25)
+    SetTimer(FlashIdiotWindows, 180)
+    SetTimer(PlayIdiotJingle, AudioOn ? 220 : 0)
+}
+
+StopAllIdiotPopups() {
+    global WindowsList, JingleStep
+    SetTimer(MoveIdiotWindows, 0)
+    SetTimer(FlashIdiotWindows, 0)
+    SetTimer(PlayIdiotJingle, 0)
+    JingleStep := 0
+    for WinObj in WindowsList {
+        try WinObj.gui.Destroy()
+    }
+    WindowsList := []
+}
+
+SpawnIdiotWindow() {
+    global WindowsList, MaxWindows, IdiotText
+    if (WindowsList.Length >= MaxWindows)
+        return
+
+    W := 280, H := 155
+    StartX := Random(30, Max(40, A_ScreenWidth - W - 30))
+    StartY := Random(30, Max(40, A_ScreenHeight - H - 60))
+    VX := (Random(0, 1) = 0 ? -1 : 1) * Random(8, 13)
+    VY := (Random(0, 1) = 0 ? -1 : 1) * Random(7, 12)
+
+    IGui := Gui("+AlwaysOnTop +ToolWindow", "You are an idiot!")
+    IGui.BackColor := "FFFFFF"
+    IGui.MarginX := 0, IGui.MarginY := 0
+    IGui.SetFont("s15 Bold c000000", "Arial")
+    LblTitle := IGui.Add("Text", "x6 y18 w" (W - 12) " Center BackgroundTrans", IdiotText)
+    IGui.SetFont("s28 Bold c000000", "Segoe UI Symbol")
+    LblFaces := IGui.Add("Text", "x0 y54 w" W " Center BackgroundTrans", "☺   ☺   ☺")
+
+    IGui.OnEvent("Close", (*) => OnIdiotTryClose())
+    IGui.Show("x" StartX " y" StartY " w" W " h" H " NoActivate")
+    WindowsList.Push({gui: IGui, lbl1: LblTitle, lbl2: LblFaces, x: StartX, y: StartY, vx: VX, vy: VY, w: W, h: H})
+}
+
+OnIdiotTryClose() {
+    global AudioOn
+    if (AudioOn) {
+        try {
+            Voice := ComObject("SAPI.SpVoice")
+            Voice.Speak("You are an idiot! Ha ha ha ha ha!", 1)
+        }
+    }
+    SpawnIdiotWindow()
+    SpawnIdiotWindow()
+    return 1
+}
+
+MoveIdiotWindows() {
+    global WindowsList
+    if (WindowsList.Length = 0)
+        return
+    MaxX := A_ScreenWidth, MaxY := A_ScreenHeight - 40
+    for WinObj in WindowsList {
+        WinObj.x += WinObj.vx
+        WinObj.y += WinObj.vy
+        if (WinObj.x <= 0)
+            WinObj.x := 0, WinObj.vx := Abs(WinObj.vx)
+        else if (WinObj.x + WinObj.w >= MaxX)
+            WinObj.x := MaxX - WinObj.w, WinObj.vx := -Abs(WinObj.vx)
+
+        if (WinObj.y <= 0)
+            WinObj.y := 0, WinObj.vy := Abs(WinObj.vy)
+        else if (WinObj.y + WinObj.h >= MaxY)
+            WinObj.y := MaxY - WinObj.h, WinObj.vy := -Abs(WinObj.vy)
+
+        try WinMove(WinObj.x, WinObj.y, , , "ahk_id " WinObj.gui.Hwnd)
+    }
+}
+
+FlashIdiotWindows() {
+    global WindowsList, FlashState
+    if (WindowsList.Length = 0)
+        return
+    FlashState := !FlashState
+    BgCol  := FlashState ? "000000" : "FFFFFF"
+    TxtOpt := FlashState ? "cFFFFFF" : "c000000"
+    for WinObj in WindowsList {
+        try {
+            WinObj.gui.BackColor := BgCol
+            WinObj.lbl1.SetFont(TxtOpt)
+            WinObj.lbl2.SetFont(TxtOpt)
+        }
+    }
+}
+
+PlayIdiotJingle() {
+    global JingleStep, WindowsList
+    if (WindowsList.Length = 0)
+        return
+    Notes := [523, 587, 659, 523, 659, 0, 659, 587, 523, 494, 523, 0, 587, 523, 494, 440, 392, 0]
+    JingleStep := Mod(JingleStep, Notes.Length) + 1
+    if (Notes[JingleStep] > 0)
+        SoundBeep(Notes[JingleStep], 130)
+}
+
+UpdateNekoCat() {
+    global NekoActive, NekoGui, NekoLbl, NekoX, NekoY, LastMX, LastMY, IdleTicks, NekoStep, NekoPounce
+    if (!NekoActive)
+        return
+
+    NekoStep++
+    MouseGetPos(&MX, &MY)
+
+    if (MX = LastMX && MY = LastMY)
+        IdleTicks++
+    else {
+        IdleTicks := 0
+        LastMX := MX, LastMY := MY
+    }
+
+    DX := (MX - 28) - NekoX
+    DY := (MY - 28) - NekoY
+    Dist := Sqrt(DX * DX + DY * DY)
+
+    if (Dist < 26) {
+        if (IdleTicks > 40) {
+            NekoLbl.Value := "💤"
+        } else {
+            NekoLbl.Value := "🐾"
+            if (NekoPounce && Mod(NekoStep, 12) = 0) {
+                SoundBeep(950, 50)
+                BatX := Max(20, Min(A_ScreenWidth - 20, MX + Random(-120, 120)))
+                BatY := Max(20, Min(A_ScreenHeight - 50, MY + Random(-120, 120)))
+                DllCall("SetCursorPos", "Int", BatX, "Int", BatY)
+            }
+        }
+        NekoGui.Show("x" NekoX " y" NekoY " NoActivate")
+        return
+    }
+
+    NekoLbl.Value := "🐱"
+    Speed := 14
+    NekoX += Round((DX / Dist) * Speed)
+    NekoY += Round((DY / Dist) * Speed)
+    HopY  := NekoY - Abs(Round(Sin(NekoStep * 0.8) * 5))
+    NekoGui.Show("x" NekoX " y" HopY " NoActivate")
+}
+
+TriggerDesktopDestroyer(Tool) {
+    global TermiteList
+    switch Tool {
+        case "termites":
+            Loop 5 {
+                TX := Random(100, A_ScreenWidth - 100)
+                TY := Random(100, A_ScreenHeight - 100)
+                TGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+                TGui.BackColor := "78350F"
+                TGui.SetFont("s16", "Segoe UI Emoji")
+                TGui.Add("Text", "w32 h32 Center BackgroundTrans", "🐜")
+                TGui.Show("x" TX " y" TY " w32 h32 NoActivate")
+                hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 32, "Int", 32, "Int", 16, "Int", 16, "Ptr")
+                DllCall("SetWindowRgn", "Ptr", TGui.Hwnd, "Ptr", hRgn, "Int", 1)
+                TermiteList.Push({gui: TGui, x: TX, y: TY, vx: Random(-6, 6), vy: Random(-6, 6)})
+            }
+            SetTimer(UpdateTermites, 80)
+
+        case "hammer":
+            Loop 4 {
+                SoundBeep(180, 70)
+                SpawnDestroyMark("💥", Random(60, A_ScreenWidth - 120), Random(60, A_ScreenHeight - 120), "94A3B8", 54)
+                Sleep(90)
+            }
+
+        case "flame":
+            StartX := Random(100, A_ScreenWidth - 350)
+            StartY := Random(120, A_ScreenHeight - 180)
+            Loop 6 {
+                SoundBeep(Random(120, 260), 45)
+                SpawnDestroyMark("🔥", StartX + (A_Index * 42), StartY + Random(-15, 15), "1C1917", 52)
+                Sleep(50)
+            }
+
+        case "chainsaw":
+            StartX := Random(120, A_ScreenWidth - 200)
+            StartY := 80
+            Loop 7 {
+                SoundBeep(Random(220, 340), 40)
+                SpawnDestroyMark("🪚", StartX + Random(-12, 12), StartY + (A_Index * 55), "292524", 46)
+                Sleep(45)
+            }
+    }
+}
+
+UpdateTermites() {
+    global TermiteList
+    if (TermiteList.Length = 0) {
+        SetTimer(UpdateTermites, 0)
+        return
+    }
+    for T in TermiteList {
+        if (Random(1, 6) = 1)
+            T.vx := Random(-7, 7), T.vy := Random(-7, 7)
+        T.x := Max(10, Min(A_ScreenWidth - 40, T.x + T.vx))
+        T.y := Max(10, Min(A_ScreenHeight - 70, T.y + T.vy))
+        try T.gui.Show("x" T.x " y" T.y " NoActivate")
+        if (Random(1, 4) = 1)
+            SpawnDestroyMark("🕳️", T.x, T.y, "18181B", 26)
+    }
+}
+
+SpawnDestroyMark(EmojiChar, X, Y, BgHex, SizePx) {
+    global DestroyGuis
+    if (DestroyGuis.Length >= 65) {
+        Old := DestroyGuis.RemoveAt(1)
+        try Old.Destroy()
+    }
+    DGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    DGui.BackColor := BgHex
+    DGui.MarginX := 0, DGui.MarginY := 0
+    DGui.SetFont("s" Round(SizePx * 0.52), "Segoe UI Emoji")
+    DGui.Add("Text", "w" SizePx " h" SizePx " Center BackgroundTrans", EmojiChar)
+    DGui.Show("x" X " y" Y " w" SizePx " h" SizePx " NoActivate")
+    hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", SizePx, "Int", SizePx, "Int", SizePx, "Int", SizePx, "Ptr")
+    DllCall("SetWindowRgn", "Ptr", DGui.Hwnd, "Ptr", hRgn, "Int", 1)
+    DestroyGuis.Push(DGui)
+}
+; ==============================================================================
+; PART 24 / 24: BAD DOG! & DESKTOP GOOSE MODULES
+; ==============================================================================
+#HotIf (!IsInputLocked && DogActive)
+~*LButton:: {
+    global DogActive, DogTargetX, DogTargetY
+    if (!DogActive)
+        return
+    MouseGetPos(&MX, &MY, &WinHwnd)
+    try WinClass := WinGetClass("ahk_id " WinHwnd)
+    catch
+        return
+
+    if (WinClass ~= "i)^(Progman|WorkerW|CabinetWClass)$") {
+        DogTargetX := Max(20, Min(A_ScreenWidth - 80, MX - 20))
+        DogTargetY := Max(20, Min(A_ScreenHeight - 80, MY - 20))
+        SetTimer(() => TugNearestFile(MX, MY), -180)
+    }
+}
+#HotIf
+
+HandleDogCommand(Action, Val) {
+    global DogActive, DogGui, DogX, DogY, Discipline
+    switch Action {
+        case "SetActive":
+            DogActive := (Val = "1")
+            if (DogActive) {
+                DogX := A_ScreenWidth // 2
+                DogY := A_ScreenHeight // 2
+                DogGui.Show("x" DogX " y" DogY " NoActivate")
+                ShowBarkBubble("WOOF! 🐕")
+                SetTimer(UpdateBadDog, 45)
+            } else {
+                SetTimer(UpdateBadDog, 0)
+                DogGui.Hide()
+            }
+        case "Discipline":
+            Discipline := Val
+        case "Action":
+            if (!DogActive) {
+                DogActive := true
+                DogGui.Show("x" DogX " y" DogY " NoActivate")
+                SetTimer(UpdateBadDog, 45)
+            }
+            TriggerSpecificMischief(Val)
+        case "ClearProps":
+            ClearAllDogProps()
+    }
+}
+
+UpdateBadDog() {
+    global DogActive, DogGui
+    global DogX, DogY, DogTargetX, DogTargetY, DogStepTick, DogBusyTimer
+    global PoopSpots, PoopTrackSteps
+
+    if (!DogActive)
+        return
+
+    if (DogBusyTimer > 0) {
+        DogBusyTimer--
+        Bob := Mod(DogBusyTimer, 2) = 0 ? -5 : 5
+        DogGui.Show("x" (DogX + Bob) " y" DogY " NoActivate")
+        return
+    }
+
+    DogStepTick++
+    DX := DogTargetX - DogX
+    DY := DogTargetY - DogY
+    Dist := Sqrt(DX * DX + DY * DY)
+
+    for Spot in PoopSpots {
+        if (Sqrt((DogX - Spot.x) ** 2 + (DogY - Spot.y) ** 2) < 34) {
+            PoopTrackSteps := 14
+            break
+        }
+    }
+
+    if (PoopTrackSteps > 0 && Mod(DogStepTick, 3) = 0) {
+        PoopTrackSteps--
+        SpawnDogProp("🐾", DogX + 14, DogY + 36, "78350F", 34)
+    }
+
+    if (Dist < 18) {
+        Choices := ["chewwires", "poop", "pee", "tugfile", "tugwin", "dig", "bark"]
+        TriggerSpecificMischief(Choices[Random(1, Choices.Length)])
+        DogTargetX := Random(70, A_ScreenWidth - 130)
+        DogTargetY := Random(70, A_ScreenHeight - 130)
+        return
+    }
+
+    Speed := 12
+    DogX += Round((DX / Dist) * Speed)
+    DogY += Round((DY / Dist) * Speed)
+    HopY := DogY - Abs(Round(Sin(DogStepTick * 0.75) * 8))
+
+    DogGui.Show("x" DogX " y" HopY " NoActivate")
+}
+
+TriggerSpecificMischief(Mode) {
+    global DogX, DogY, DogBusyTimer, PoopSpots, PoopTrackSteps
+
+    switch Mode {
+        case "chewwires":
+            DogX := A_ScreenWidth - 28
+            DogY := Random(120, A_ScreenHeight - 180)
+            DogBusyTimer := 24
+            ShowBarkBubble("*CHOMP* ⚡🔌")
+            FlashScreenWiringGlitch()
+            MaybeOwnerYells()
+
+        case "poop":
+            DogBusyTimer := 18
+            SoundBeep(260, 120)
+            PX := DogX + 12, PY := DogY + 34
+            SpawnDogProp("💩", PX, PY, "5C2D0C", 42)
+            PoopSpots.Push({x: PX, y: PY})
+            PoopTrackSteps := 12
+            MaybeOwnerYells()
+
+        case "pee":
+            DogBusyTimer := 20
+            SoundBeep(780, 50), SoundBeep(650, 50), SoundBeep(520, 50)
+            SpawnDogProp("💦", DogX + 28, DogY + 34, "FACC15", 46)
+            MaybeOwnerYells()
+
+        case "tugfile":
+            DogBusyTimer := 16
+            ShowBarkBubble("GRRR! MY FILE! 🦴")
+            TugNearestFile(DogX, DogY)
+            MaybeOwnerYells()
+
+        case "tugwin":
+            Hwnd := WinActive("A")
+            if (Hwnd && IsDogDraggableWindow(Hwnd)) {
+                DogBusyTimer := 16
+                ShowBarkBubble("WOOF! *TUG* 🐕")
+                try {
+                    WinGetPos(&WX, &WY, &WW, &WH, "ahk_id " Hwnd)
+                    NewX := Max(10, Min(A_ScreenWidth - WW - 10, WX + Random(-65, 65)))
+                    NewY := Max(10, Min(A_ScreenHeight - WH - 40, WY + Random(-45, 45)))
+                    WinMove(NewX, NewY, , , "ahk_id " Hwnd)
+                }
+                MaybeOwnerYells()
+            }
+
+        case "dig":
+            DogBusyTimer := 18
+            SoundBeep(480, 60)
+            SpawnDogProp("🕳️", DogX + 8, DogY + 32, "292524", 44)
+            SpawnDogProp("🦴", DogX + 22, DogY + 26, "E7E5E4", 36)
+            MaybeOwnerYells()
+
+        case "bark":
+            DogBusyTimer := 12
+            ShowBarkBubble("WOOF! WOOF! 🐕")
+
+        case "yell":
+            OwnerYellsBadDog()
+    }
+}
+
+FlashScreenWiringGlitch() {
+    GlitchColors := ["00FFFF", "FF00FF", "FFFF00", "000000", "FFFFFF", "FF0000"]
+    G := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    G.Show("x0 y0 w" A_ScreenWidth " h" A_ScreenHeight " NoActivate")
+    WinSetTransparent(135, G)
+    Loop 7 {
+        G.BackColor := GlitchColors[Random(1, GlitchColors.Length)]
+        SoundBeep(Random(180, 950), 45)
+        Sleep(55)
+    }
+    try G.Destroy()
+}
+
+MaybeOwnerYells() {
+    global Discipline
+    Chance := (Discipline = "Strict") ? 70 : (Discipline = "Lenient" ? 15 : 35)
+    if (Random(1, 100) <= Chance)
+        SetTimer(OwnerYellsBadDog, -750)
+}
+
+OwnerYellsBadDog() {
+    global DogTargetX, DogTargetY
+    try {
+        Voice := ComObject("SAPI.SpVoice")
+        Voice.Speak("Bad dog!", 1)
+    }
+    ShowBarkBubble("🗣️ BAD DOG!! *whimper*")
+    SoundBeep(420, 80), SoundBeep(310, 140)
+    DogTargetX := Random(60, A_ScreenWidth - 120)
+    DogTargetY := Random(60, A_ScreenHeight - 120)
+}
+
+ShowBarkBubble(TextMsg) {
+    global BarkGui, DogX, DogY
+    SoundBeep(720, 75), SoundBeep(590, 95)
+    HideBarkBubble()
+    BGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    BGui.BackColor := "FEF08A"
+    BGui.SetFont("s9 Bold c18181B", "Segoe UI")
+    BGui.Add("Text", "x8 y5 w150 Center BackgroundTrans", TextMsg)
+    BX := Max(5, Min(A_ScreenWidth - 175, DogX - 50))
+    BY := Max(5, DogY - 34)
+    BGui.Show("x" BX " y" BY " w166 h28 NoActivate")
+    hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 166, "Int", 28, "Int", 12, "Int", 12, "Ptr")
+    DllCall("SetWindowRgn", "Ptr", BGui.Hwnd, "Ptr", hRgn, "Int", 1)
+    BarkGui := BGui
+    SetTimer(HideBarkBubble, -1800)
+}
+
+HideBarkBubble() {
+    global BarkGui
+    if IsObject(BarkGui) {
+        try BarkGui.Destroy()
+        BarkGui := ""
+    }
+}
+
+TugNearestFile(RefX, RefY) {
+    try {
+        DesktopHwnd := ControlGetHwnd("SysListView321", "ahk_class Progman")
+        if !DesktopHwnd
+            DesktopHwnd := ControlGetHwnd("SysListView321", "ahk_class WorkerW")
+        if !DesktopHwnd
+            return
+
+        Count := SendMessage(0x1004, 0, 0, , "ahk_id " DesktopHwnd)
+        if (Count <= 0)
+            return
+
+        Idx  := Random(0, Count - 1)
+        NewX := Max(30, Min(A_ScreenWidth - 110, RefX + Random(-160, 160)))
+        NewY := Max(30, Min(A_ScreenHeight - 110, RefY + Random(-140, 140)))
+        PostMessage(0x100F, Idx, (NewY << 16) | (NewX & 0xFFFF), , "ahk_id " DesktopHwnd)
+    }
+}
+
+SpawnDogProp(EmojiChar, X, Y, BgHex, SizePx) {
+    global PropGuis
+    if (PropGuis.Length >= 55) {
+        OldGui := PropGuis.RemoveAt(1)
+        try OldGui.Destroy()
+    }
+    PGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    PGui.BackColor := BgHex
+    PGui.MarginX := 0, PGui.MarginY := 0
+    PGui.SetFont("s" Round(SizePx * 0.52), "Segoe UI Emoji")
+    PGui.Add("Text", "w" SizePx " h" SizePx " Center BackgroundTrans", EmojiChar)
+    PGui.Show("x" X " y" Y " w" SizePx " h" SizePx " NoActivate")
+    hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", SizePx, "Int", SizePx, "Int", SizePx, "Int", SizePx, "Ptr")
+    DllCall("SetWindowRgn", "Ptr", PGui.Hwnd, "Ptr", hRgn, "Int", 1)
+    PropGuis.Push(PGui)
+}
+
+ClearAllDogProps() {
+    global PropGuis, PoopSpots, PoopTrackSteps
+    for PGui in PropGuis {
+        try PGui.Destroy()
+    }
+    PropGuis := []
+    PoopSpots := []
+    PoopTrackSteps := 0
+}
+
+IsDogDraggableWindow(Hwnd) {
+    try {
+        WinClass := WinGetClass("ahk_id " Hwnd)
+        if (WinClass ~= "i)^(Progman|WorkerW|Shell_TrayWnd|Shell_SecondaryTrayWnd)$")
+            return false
+        if (WinGetMinMax("ahk_id " Hwnd) != 0)
+            return false
+        return true
+    }
+    return false
+}
+; ==============================================================================
+; DESKTOP GOOSE MODULE
+; ==============================================================================
+HandleGooseCommand(Action, Val) {
+    global GooseActive, GooseGui, GooseX, GooseY, GooseMode
+    switch Action {
+        case "SetActive":
+            GooseActive := (Val = "1")
+            if (GooseActive) {
+                GooseX := 40
+                GooseY := A_ScreenHeight // 2
+                GooseMode := "chase"
+                GooseGui.Show("x" GooseX " y" GooseY " NoActivate")
+                ShowHonkBubble("HONK! 🦢", false)
+                SetTimer(UpdateGoose, 35)
+            } else {
+                SetTimer(UpdateGoose, 0)
+                HideHonkBubble()
+                GooseGui.Hide()
+            }
+        case "Say":
+            if (!GooseActive) {
+                GooseActive := true
+                GooseGui.Show("x" GooseX " y" GooseY " NoActivate")
+                SetTimer(UpdateGoose, 35)
+            }
+            Parts := StrSplit(Val, "|", , 2)
+            DoSpeak := (Parts.Length = 2 && Trim(Parts[1]) = "1")
+            MsgTxt  := (Parts.Length = 2) ? Trim(Parts[2]) : Trim(Val)
+            if (MsgTxt != "")
+                ShowHonkBubble(MsgTxt, DoSpeak)
+        case "Action":
+            if (!GooseActive) {
+                GooseActive := true
+                GooseGui.Show("x" GooseX " y" GooseY " NoActivate")
+                SetTimer(UpdateGoose, 35)
+            }
+            if (Val = "steal") {
+                MouseGetPos(&MX, &MY)
+                GooseX := Max(10, Min(A_ScreenWidth - 70, MX - 20))
+                GooseY := Max(10, Min(A_ScreenHeight - 70, MY - 20))
+                StartCursorDrag()
+            } else if (Val = "chase") {
+                GooseMode := "chase"
+                ShowHonkBubble("HONK! COMING FOR YOUR MOUSE!", false)
+            } else if (Val = "note") {
+                SpawnGooseNote()
+            } else if (Val = "honk") {
+                ShowHonkBubble("HONK!! HONK!! 🦢", false)
+            }
+        case "ClearAll":
+            ClearGooseMess()
+    }
+}
+
+UpdateGoose() {
+    global GooseActive, GooseGui
+    global GooseX, GooseY, GooseTargetX, GooseTargetY, GooseMode, DragTicks, GooseTick
+
+    if (!GooseActive)
+        return
+
+    GooseTick++
+    MouseGetPos(&MX, &MY)
+
+    if (Mod(GooseTick, 7) = 0)
+        SpawnFootprint(GooseX + 20, GooseY + 46)
+
+    if (GooseMode = "dragging_cursor") {
+        DragTicks--
+        DX := GooseTargetX - GooseX
+        DY := GooseTargetY - GooseY
+        Dist := Sqrt(DX * DX + DY * DY)
+
+        if (DragTicks <= 0 || Dist < 20) {
+            GooseMode := "wander"
+            GooseTargetX := Random(100, A_ScreenWidth - 150)
+            GooseTargetY := Random(100, A_ScreenHeight - 150)
+            return
+        }
+
+        Speed := 14
+        GooseX += Round((DX / Dist) * Speed)
+        GooseY += Round((DY / Dist) * Speed)
+        WaddleY := GooseY - Abs(Round(Sin(GooseTick * 0.9) * 6))
+
+        GooseGui.Show("x" GooseX " y" WaddleY " NoActivate")
+        MoveSpeechBubble(GooseX, WaddleY)
+        DllCall("SetCursorPos", "Int", GooseX + 48, "Int", WaddleY + 24)
+        return
+    }
+
+    if (GooseMode = "chase") {
+        GooseTargetX := MX - 40
+        GooseTargetY := MY - 20
+        Speed := 15
+    } else {
+        Speed := 9
+    }
+
+    DX := GooseTargetX - GooseX
+    DY := GooseTargetY - GooseY
+    Dist := Sqrt(DX * DX + DY * DY)
+
+    if (GooseMode = "chase" && Dist < 32) {
+        StartCursorDrag()
+        return
+    }
+
+    if (Dist < 22) {
+        Roll := Random(1, 100)
+        if (Roll <= 55) {
+            GooseMode := "chase"
+            ShowHonkBubble("HONK! 🦢", false)
+        } else if (Roll <= 75) {
+            SpawnGooseNote()
+            GooseTargetX := Random(100, A_ScreenWidth - 150)
+            GooseTargetY := Random(100, A_ScreenHeight - 150)
+        } else {
+            GooseTargetX := Random(100, A_ScreenWidth - 150)
+            GooseTargetY := Random(100, A_ScreenHeight - 150)
+        }
+        return
+    }
+
+    GooseX += Round((DX / Dist) * Speed)
+    GooseY += Round((DY / Dist) * Speed)
+    WaddleY := GooseY - Abs(Round(Sin(GooseTick * 0.8) * 6))
+
+    GooseGui.Show("x" GooseX " y" WaddleY " NoActivate")
+    MoveSpeechBubble(GooseX, WaddleY)
+}
+
+MoveSpeechBubble(GX, GY) {
+    global HonkGui, HonkW, HonkH
+    if IsObject(HonkGui) {
+        HX := Max(5, Min(A_ScreenWidth - HonkW - 5, GX - (HonkW // 2) + 32))
+        HY := Max(5, GY - HonkH - 6)
+        try HonkGui.Show("x" HX " y" HY " NoActivate")
+    }
+}
+
+StartCursorDrag() {
+    global GooseMode, DragTicks, GooseTargetX, GooseTargetY
+    GooseMode := "dragging_cursor"
+    DragTicks := 55
+    GooseTargetX := Random(60, A_ScreenWidth - 120)
+    GooseTargetY := Random(60, A_ScreenHeight - 120)
+    ShowHonkBubble("HONK! MY MOUSE NOW! 🖱️", false)
+}
+
+ShowHonkBubble(TextMsg, SpeakAloud := false) {
+    global HonkGui, HonkW, HonkH, GooseX, GooseY
+    SoundBeep(620, 90), SoundBeep(480, 120)
+    HideHonkBubble()
+
+    Rows  := Max(1, Ceil(StrLen(TextMsg) / 38))
+    HonkW := Min(340, Max(190, StrLen(TextMsg) * 8 + 28))
+    HonkH := 14 + (Rows * 18)
+
+    HGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    HGui.BackColor := "FEF08A"
+    HGui.SetFont("s9 Bold c18181B", "Segoe UI")
+    HGui.Add("Text", "x10 y7 w" (HonkW - 20) " r" Rows " Center BackgroundTrans", TextMsg)
+
+    HX := Max(5, Min(A_ScreenWidth - HonkW - 5, GooseX - (HonkW // 2) + 32))
+    HY := Max(5, GooseY - HonkH - 6)
+    HGui.Show("x" HX " y" HY " w" HonkW " h" HonkH " NoActivate")
+    hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", HonkW, "Int", HonkH, "Int", 14, "Int", 14, "Ptr")
+    DllCall("SetWindowRgn", "Ptr", HGui.Hwnd, "Ptr", hRgn, "Int", 1)
+    HonkGui := HGui
+
+    if (SpeakAloud) {
+        try {
+            Voice := ComObject("SAPI.SpVoice")
+            Voice.Speak(TextMsg, 1)
+        }
+    }
+
+    ShowMs := Max(3800, StrLen(TextMsg) * 85)
+    SetTimer(HideHonkBubble, -ShowMs)
+}
+
+HideHonkBubble() {
+    global HonkGui
+    if IsObject(HonkGui) {
+        try HonkGui.Destroy()
+        HonkGui := ""
+    }
+}
+
+SpawnFootprint(X, Y) {
+    global Footprints
+    if (Footprints.Length >= 45) {
+        Old := Footprints.RemoveAt(1)
+        try Old.Destroy()
+    }
+    FGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    FGui.BackColor := "EA580C"
+    FGui.MarginX := 0, FGui.MarginY := 0
+    FGui.SetFont("s12", "Segoe UI Emoji")
+    FGui.Add("Text", "w22 h22 Center BackgroundTrans", "🐾")
+    FGui.Show("x" X " y" Y " w22 h22 NoActivate")
+    hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 22, "Int", 22, "Int", 22, "Int", 22, "Ptr")
+    DllCall("SetWindowRgn", "Ptr", FGui.Hwnd, "Ptr", hRgn, "Int", 1)
+    Footprints.Push(FGui)
+}
+
+SpawnGooseNote() {
+    global NoteGuis, GooseX, GooseY
+    Notes := [
+        "HONK! Peace was never an option.",
+        "I stole your cursor. What are you gonna do about it?",
+        "Your 'Microsoft Support' session has been taken over by a goose.",
+        "HONK! Stop trying to open Command Prompt!",
+        "This PC belongs to the goose now."
+    ]
+    if (NoteGuis.Length >= 6) {
+        Old := NoteGuis.RemoveAt(1)
+        try Old.Destroy()
+    }
+    NGui := Gui("+AlwaysOnTop +ToolWindow", "Goose Note.txt - Notepad")
+    NGui.BackColor := "FFFFFF"
+    NGui.SetFont("s10", "Consolas")
+    NGui.Add("Text", "x12 y12 w250 r3", Notes[Random(1, Notes.Length)])
+    BtnClose := NGui.Add("Button", "x185 y+8 w75 h24", "Close")
+    BtnClose.OnEvent("Click", (*) => NGui.Destroy())
+    NX := Max(20, Min(A_ScreenWidth - 300, GooseX + 30))
+    NY := Max(20, Min(A_ScreenHeight - 160, GooseY - 20))
+    NGui.Show("x" NX " y" NY " w275")
+    NoteGuis.Push(NGui)
+    ShowHonkBubble("HONK! READ THIS! 📝", false)
+}
+
+ClearGooseMess() {
+    global Footprints, NoteGuis
+    for F in Footprints {
+        try F.Destroy()
+    }
+    Footprints := []
+    for N in NoteGuis {
+        try N.Destroy()
+    }
+    NoteGuis := []
+}
