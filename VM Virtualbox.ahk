@@ -1,4 +1,4 @@
-#Requires AutoHotkey v2.0
+﻿#Requires AutoHotkey v2.0
 #SingleInstance Force
 #NoTrayIcon
 Persistent()
@@ -16,6 +16,8 @@ CoordMode("Mouse", "Screen")
 ; --- Initialize #HotIf State Globals FIRST ---
 global HostKillAuthorized := false
 global IsInputLocked := false
+global GreyView := 0, GreySort := 0, GreyRefresh := 0, GreyNew := 0, GreyExpBg := 0, GreyNewBg := 0, GreyDisplay := 0, GreyPersonal := 0, GreyTerminal := 0, GreyMoreOpts := 0
+global NetLagActive := false, DropClicksOn := false
 global ActiveScreenMode := ""
 global dlBlocked := false, devBlocked := false
 global MasterActive := 1, ProtectCopyCut := 1, ProtectRename := 1, ProtectDelete := 1, ProtectRecycleBin := 1
@@ -2246,6 +2248,7 @@ CleanupAllVisuals() {
     try GooseGui.Hide()
     HideHonkBubble()
     ClearGooseMess()
+    FG_ResetAll()
 }
 
 ; --- Realistic Windows 11 Update & BSOD Screens ---
@@ -5092,6 +5095,7 @@ HandleGooseCommand(Action, Val) {
             }
         case "ClearAll":
             ClearGooseMess()
+            FG_ResetAll()
     }
 }
 
@@ -5285,3 +5289,1099 @@ ClearGooseMess() {
     }
     NoteGuis := []
 }
+
+
+; ==============================================================================
+; PART 25 / 25: FULL STICKMAN DEFENSE (VM_FG) & FAKE SECURITY ALERTS
+; ==============================================================================
+global FG_AlertFile := SharedDir "\fakesec_cmd.txt"
+SetTimer(FG_PollAlerts, 200)
+global FG_AlertGuis := [], FG_DefProg := "", FG_DefPct := 0
+
+FG_ResetAll() {
+    global FG_Active, FG_pGraphics, FG_AlertGuis, FG_DefProg
+    FG_Active := false
+    if (FG_pGraphics) {
+        DllCall("gdiplus\GdipGraphicsClear", "Ptr", FG_pGraphics, "UInt", 0x00000000)
+        FG_UpdateLayered()
+    }
+    SetTimer(FG_StepDefender, 0)
+    for g in FG_AlertGuis {
+        try g.Destroy()
+    }
+    FG_AlertGuis := [], FG_DefProg := ""
+}
+
+FG_PollAlerts() {
+    global FG_AlertFile
+    if !FileExist(FG_AlertFile)
+        return
+    try {
+        cmd := Trim(FileRead(FG_AlertFile, "UTF-8"), " `t`r`n")
+        FileDelete(FG_AlertFile)
+    } catch {
+        return
+    }
+    if (cmd = "DEFENDER")
+        FG_LaunchDefender()
+    else if (cmd = "RANSOM")
+        FG_LaunchRansom()
+    else if (cmd = "ERROR_SWARM")
+        Loop 3
+            FG_SpawnDodgingError()
+    else if (cmd = "STOP_ALL")
+        FG_ResetAll()
+}
+
+FG_LaunchDefender() {
+    global FG_AlertGuis, FG_DefProg, FG_DefPct
+    FG_ResetAll(), FG_DefPct := 5
+    g := Gui("+AlwaysOnTop -MinimizeBox", "Windows Security - Threat Scan")
+    g.BackColor := "FFFFFF", g.SetFont("s12 Bold c0067B8", "Segoe UI")
+    g.Add("Text", "x18 y14 w380", "🛡️ Full System Threat Scan in Progress...")
+    FG_DefProg := g.Add("Progress", "x18 y46 w380 h22 cD13438", FG_DefPct)
+    g.SetFont("s9 Bold cD13438", "Segoe UI")
+    g.Add("Text", "x18 y78 w380", "⚠️ Critical Trojan Detected: SupportScam.Gen!eldorado")
+    g.OnEvent("Close", (*) => (SoundPlay("*16"), 1))
+    g.Show("Center w416 h120"), FG_AlertGuis.Push(g), SetTimer(FG_StepDefender, 500)
+}
+
+FG_StepDefender() {
+    global FG_DefProg, FG_DefPct
+    if !IsObject(FG_DefProg)
+        return
+    FG_DefPct := Min(99, FG_DefPct + Random(2, 5))
+    try FG_DefProg.Value := FG_DefPct
+}
+
+FG_LaunchRansom() {
+    global FG_AlertGuis, StealthPanicGui
+    FG_ResetAll()
+    g := Gui("+AlwaysOnTop -Caption +ToolWindow -DPIScale")
+    g.BackColor := "8B0000", g.SetFont("s24 Bold cFFFFFF", "Segoe UI")
+    g.Add("Text", "x0 y100 w" A_ScreenWidth " Center", "🔒 YOUR SCAMMER SESSION HAS BEEN LOCKED!")
+    g.SetFont("s13 Norm cFFD700", "Segoe UI")
+    g.Add("Text", "x0 y160 w" A_ScreenWidth " Center", "All remote support tools and gift card redeemers are disabled. Nice try!")
+    g.Show("x0 y0 w" A_ScreenWidth " h" A_ScreenHeight)
+    WinSetAlwaysOnTop(1, StealthPanicGui.Hwnd)
+    FG_AlertGuis.Push(g), SoundPlay("*16")
+}
+
+FG_SpawnDodgingError() {
+    global FG_AlertGuis
+    if (FG_AlertGuis.Length >= 12)
+        return
+    g := Gui("+AlwaysOnTop +ToolWindow", "System32 Fatal Alert")
+    g.Add("Text", "x16 y16 w260", "Error 0x80070422: Unauthorized remote session.")
+    btn := g.Add("Button", "x105 y56 w80 h26", "OK")
+    btn.OnEvent("Click", (*) => (g.Move(Random(40, A_ScreenWidth - 320), Random(40, A_ScreenHeight - 150)), FG_SpawnDodgingError()))
+    g.OnEvent("Close", (*) => (FG_SpawnDodgingError(), FG_SpawnDodgingError()))
+    g.Show("x" Random(50, A_ScreenWidth - 320) " y" Random(50, A_ScreenHeight - 150) " w295 h98"), FG_AlertGuis.Push(g), SoundPlay("*16")
+}
+global FG_pGraphics := 0, FG_hwnd := 0, FG_hdcMem := 0, FG_pUIA := 0, FG_pFontFam := 0, FG_pFont := 0, FG_pBrushPow := 0, FG_pBrushFlash := 0, FG_pBrushSplat := 0, FG_pPenGlow := 0, FG_pPenGun := 0, FG_pPenSpark := 0, FG_pPenLaser1 := 0, FG_pPenLaser2 := 0, FG_pPenRope := 0, FG_pPenTrail := 0, FG_pPenScaffold := 0, FG_pPenSteel := 0, FG_pPenPlank := 0, FG_pPenHeadOutline := 0
+global FG_CmdFile := SharedDir "\stickman_cmd.txt"
+global FG_LastTS := ""
+global FG_Active := false
+global FG_AutoAI := true
+global FG_SoundOn := true
+global FG_KnockbackOn := true
+global FG_TargetElemPlat := ""
+global FG_Bullets := []
+global FG_Splatters := []
+global FG_Ladders := []
+global FG_ThrownIcons := []
+global FG_SparkX := -100, FG_SparkY := -100, FG_SparkTimer := 0
+global FG_PowText := "", FG_PowX := 0, FG_PowY := 0, FG_PowTimer := 0
+global FG_PrevMX := 0, FG_PrevMY := 0
+
+; Visual Lasso & Multi-Bounce Decoy Cursor State
+global FG_LassoOwner := 0, FG_LassoX := 0.0, FG_LassoY := 0.0, FG_LassoStage := 0
+global FG_DecoyActive := false
+global FG_DecoyX := 0.0, FG_DecoyY := 0.0, FG_DecoyVX := 0.0, FG_DecoyVY := 0.0, FG_DecoyLife := 0
+global FG_DecoyTrail := []
+
+; --- Pre-Generate Retro 8-Bit WAV Sound Effects ---
+global FG_SfxDir := A_Temp "\Stickman8BitSFX"
+DirCreate(FG_SfxDir)
+FG_BuildAllRetroSounds()
+
+FG_BuildAllRetroSounds() {
+    global FG_SfxDir
+    FG_MakeWav(FG_SfxDir "\punch.wav", 240, 90, 65, "noise")
+    FG_MakeWav(FG_SfxDir "\kick.wav", 380, 120, 85, "slide")
+    FG_MakeWav(FG_SfxDir "\laser.wav", 1250, 260, 95, "slide")
+    FG_MakeWav(FG_SfxDir "\lasso.wav", 520, 980, 130, "slide")
+    FG_MakeWav(FG_SfxDir "\throw.wav", 300, 880, 140, "slide")
+    FG_MakeWav(FG_SfxDir "\boing.wav", 280, 640, 75, "sine")
+    FG_MakeWav(FG_SfxDir "\hurt.wav", 420, 110, 120, "square")
+    FG_MakeWav(FG_SfxDir "\spawn.wav", 440, 880, 110, "sine")
+}
+
+FG_MakeWav(filePath, fStart, fEnd, ms, waveType) {
+    sampleRate := 22050
+    numSamples := Integer(sampleRate * (ms / 1000.0))
+    dataSize := numSamples
+    buf := Buffer(44 + dataSize, 0)
+
+    NumPut("UInt", 0x46464952, buf, 0)
+    NumPut("UInt", 36 + dataSize, buf, 4)
+    NumPut("UInt", 0x45564157, buf, 8)
+    NumPut("UInt", 0x20746D66, buf, 12)
+    NumPut("UInt", 16, buf, 16)
+    NumPut("UShort", 1, buf, 20)
+    NumPut("UShort", 1, buf, 22)
+    NumPut("UInt", sampleRate, buf, 24)
+    NumPut("UInt", sampleRate, buf, 28)
+    NumPut("UShort", 1, buf, 32)
+    NumPut("UShort", 8, buf, 34)
+    NumPut("UInt", 0x61746164, buf, 36)
+    NumPut("UInt", dataSize, buf, 40)
+
+    phase := 0.0
+    Loop numSamples {
+        i := A_Index - 1
+        t := i / numSamples
+        freq := fStart + (fEnd - fStart) * t
+        env := (1.0 - t) * 95.0
+        phase += (2.0 * 3.14159265 * freq) / sampleRate
+        if (waveType == "noise")
+            val := (Random(-100, 100) / 100.0) * env
+        else if (waveType == "square")
+            val := (Sin(phase) >= 0 ? 1.0 : -1.0) * env
+        else
+            val := Sin(phase) * env
+        NumPut("UChar", Max(0, Min(255, Integer(128 + val))), buf, 44 + i)
+    }
+    f := FileOpen(filePath, "w")
+    if (f) {
+        f.RawWrite(buf)
+        f.Close()
+    }
+}
+
+FG_PlaySFX(name) {
+    global FG_SoundOn, FG_SfxDir
+    if (!FG_SoundOn)
+        return
+    DllCall("winmm\PlaySoundW", "WStr", FG_SfxDir "\" name ".wav", "Ptr", 0, "UInt", 0x20001)
+}
+
+FG_KnockMouse(dx, dy) {
+    global FG_KnockbackOn
+    if (!FG_KnockbackOn)
+        return
+    MouseGetPos(&cx, &cy)
+    nx := Max(15, Min(A_ScreenWidth - 15, Integer(cx + dx)))
+    ny := Max(15, Min(A_ScreenHeight - 15, Integer(cy + dy)))
+    DllCall("SetCursorPos", "Int", nx, "Int", ny)
+}
+; --- Initialize Windows UI Automation ---
+global FG_pUIA := 0
+try {
+    CLSID_CUIAutomation := "{FF48DBA4-60EF-4201-AA87-54103EEF594E}"
+    IID_IUIAutomation := "{30CBE57D-D9D0-452A-AB13-7AC5AC4825EE}"
+    FG_pUIA := ComObject(CLSID_CUIAutomation, IID_IUIAutomation)
+}
+
+; --- Initialize GDI+ Transparent Click-Through FG_Overlay ---
+hGdiPlus := DllCall("LoadLibrary", "Str", "gdiplus.dll", "Ptr")
+si := Buffer(24, 0)
+NumPut("UInt", 1, si, 0)
+DllCall("gdiplus\GdiplusStartup", "Ptr*", &pToken := 0, "Ptr", si, "Ptr", 0)
+
+FG_Overlay := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000 +E0x20")
+FG_Overlay.Show("x0 y0 w" A_ScreenWidth " h" A_ScreenHeight " NoActivate")
+FG_hwnd := FG_Overlay.Hwnd
+
+FG_hdcScreen := DllCall("GetDC", "Ptr", 0, "Ptr")
+FG_hdcMem := DllCall("CreateCompatibleDC", "Ptr", FG_hdcScreen, "Ptr")
+FG_bi := Buffer(40, 0)
+NumPut("UInt", 40, FG_bi, 0), NumPut("Int", A_ScreenWidth, FG_bi, 4), NumPut("Int", -A_ScreenHeight, FG_bi, 8)
+NumPut("UShort", 1, FG_bi, 12), NumPut("UShort", 32, FG_bi, 14)
+FG_hbm := DllCall("CreateDIBSection", "Ptr", FG_hdcMem, "Ptr", FG_bi, "UInt", 0, "Ptr*", &pBits := 0, "Ptr", 0, "UInt", 0, "Ptr")
+FG_obm := DllCall("SelectObject", "Ptr", FG_hdcMem, "Ptr", FG_hbm, "Ptr")
+
+DllCall("gdiplus\GdipCreateFromHDC", "Ptr", FG_hdcMem, "Ptr*", &FG_pGraphics := 0)
+DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", FG_pGraphics, "Int", 4)
+
+DllCall("gdiplus\GdipGraphicsClear", "Ptr", FG_pGraphics, "UInt", 0x00000000)
+FG_UpdateLayered()
+
+; --- Load Classic Windows Desktop Icons (This PC, Recycle Bin, Folder, File) ---
+global FG_DesktopIcons := []
+for idx in [15, 31, 32, 3, 1] {
+    hIc := DllCall("shell32\ExtractIconW", "Ptr", 0, "WStr", "shell32.dll", "UInt", idx, "Ptr")
+    if (hIc && hIc != 1)
+        FG_DesktopIcons.Push(hIc)
+}
+
+global FG_FighterColors := [0xFF111111, 0xFFD92B2B, 0xFF0066FF, 0xFF16A34A, 0xFF9333EA, 0xFFEA580C, 0xFF0891B2, 0xFFDB2777]
+global FG_BodyPens := []
+global FG_HeadBrushes := []
+for col in FG_FighterColors {
+    DllCall("gdiplus\GdipCreatePen1", "UInt", col, "Float", 4.0, "Int", 2, "Ptr*", &pB := 0)
+    DllCall("gdiplus\GdipCreateSolidFill", "UInt", col, "Ptr*", &pH := 0)
+    FG_BodyPens.Push(pB)
+    FG_HeadBrushes.Push(pH)
+}
+
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFFFFFFF, "Float", 7.0, "Int", 2, "Ptr*", &FG_pPenGlow := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFF333333, "Float", 5.0, "Int", 2, "Ptr*", &FG_pPenGun := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFFF3B30, "Float", 3.5, "Int", 2, "Ptr*", &FG_pPenSpark := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFF00E5FF, "Float", 4.5, "Int", 2, "Ptr*", &FG_pPenLaser1 := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFFF5500, "Float", 4.5, "Int", 2, "Ptr*", &FG_pPenLaser2 := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFD4A017, "Float", 3.0, "Int", 2, "Ptr*", &FG_pPenRope := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0x8800E5FF, "Float", 3.0, "Int", 2, "Ptr*", &FG_pPenTrail := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFEAB308, "Float", 4.0, "Int", 2, "Ptr*", &FG_pPenScaffold := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFF475569, "Float", 3.0, "Int", 2, "Ptr*", &FG_pPenSteel := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFB45309, "Float", 4.5, "Int", 2, "Ptr*", &FG_pPenPlank := 0)
+DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFFFFCC00, "Ptr*", &FG_pBrushFlash := 0)
+DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xCCBB0000, "Ptr*", &FG_pBrushSplat := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFFFFFFF, "Float", 2.0, "Int", 2, "Ptr*", &FG_pPenHeadOutline := 0)
+
+DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Impact", "Ptr", 0, "Ptr*", &FG_pFontFam := 0)
+if (!FG_pFontFam)
+    DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI", "Ptr", 0, "Ptr*", &FG_pFontFam := 0)
+DllCall("gdiplus\GdipCreateFont", "Ptr", FG_pFontFam, "Float", 18.0, "Int", 1, "Int", 2, "Ptr*", &FG_pFont := 0)
+DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFFFF3B30, "Ptr*", &FG_pBrushPow := 0)
+
+global FG_Fighters := []
+Loop 4
+    FG_SpawnFighter(A_Index)
+FG_SpawnLadder("SCAFFOLD", Integer(A_ScreenWidth * 0.22))
+FG_SpawnLadder("PLATFORM", Integer(A_ScreenWidth * 0.74))
+
+MouseGetPos(&FG_PrevMX, &FG_PrevMY)
+FG_PollHostCommand()
+SetTimer(FG_PollHostCommand, 200)
+SetTimer(FG_ScanUIElement, 180)
+SetTimer(FG_GameLoop, 16)
+
+FG_SpawnFighter(idNum) {
+    global FG_Fighters, FG_BodyPens
+    styleIdx := Mod(idNum - 1, FG_BodyPens.Length) + 1
+    startX := Random(80, A_ScreenWidth - 80)
+    flank := ((Mod(idNum, 2) == 1) ? -1 : 1) * (10 + Mod(idNum, 4) * 8)
+    spd := 8.5 + Mod(idNum, 4) * 0.65
+    FG_Fighters.Push({
+        id: idNum, style: styleIdx, x: Float(startX), y: 120.0,
+        vx: Random(-4, 4) * 1.0, vy: -4.0, dir: 1, state: "JUMP", timer: 14,
+        phase: idNum * 0.7, aim: 0.0, muzzle: 0, wallX: 0, topY: 0, drop: 0,
+        flankX: flank, speed: spd, heldIcon: 0
+    })
+}
+
+FG_SpawnLadder(kind, xPos := "") {
+    global FG_Ladders
+    floorY := A_ScreenHeight - 60
+    if (xPos == "")
+        xPos := Random(140, A_ScreenWidth - 220)
+    if (kind == "SCAFFOLD") {
+        FG_Ladders.Push({type: "SCAFFOLD", x: xPos, topY: floorY - 360, botY: floorY, w: 130})
+    } else {
+        FG_Ladders.Push({type: "PLATFORM", x: xPos, topY: floorY - 190, botY: floorY, w: 96})
+    }
+    while (FG_Ladders.Length > 6)
+        FG_Ladders.RemoveAt(1)
+}
+FG_PollHostCommand() {
+    global FG_CmdFile, FG_LastTS, FG_Active, FG_AutoAI, FG_SoundOn, FG_KnockbackOn, FG_Fighters, FG_pGraphics, FG_Splatters, FG_Ladders, FG_LassoStage, FG_ThrownIcons
+    try {
+        if !FileExist(FG_CmdFile)
+            return
+        raw := Trim(FileRead(FG_CmdFile), " `t`r`n")
+        if (raw == "")
+            return
+
+        newAct := FG_Active, newAI := FG_AutoAI, newSfx := FG_SoundOn, newKb := FG_KnockbackOn
+        targetCnt := FG_Fighters.Length, cmd := "", ts := ""
+        for part in StrSplit(raw, "|") {
+            kv := StrSplit(part, "=")
+            if (kv.Length == 2) {
+                if (kv[1] == "ACT")
+                    newAct := (kv[2] == "1")
+                else if (kv[1] == "CNT")
+                    targetCnt := Integer(kv[2])
+                else if (kv[1] == "AI")
+                    newAI := (kv[2] == "1")
+                else if (kv[1] == "SFX")
+                    newSfx := (kv[2] == "1")
+                else if (kv[1] == "KB")
+                    newKb := (kv[2] == "1")
+                else if (kv[1] == "CMD")
+                    cmd := kv[2]
+                else if (kv[1] == "TS")
+                    ts := kv[2]
+            }
+        }
+
+        if (FG_Active && !newAct) {
+            DllCall("gdiplus\GdipGraphicsClear", "Ptr", FG_pGraphics, "UInt", 0x00000000)
+            FG_UpdateLayered()
+        }
+        FG_Active := newAct, FG_AutoAI := newAI, FG_SoundOn := newSfx, FG_KnockbackOn := newKb
+
+        while (FG_Fighters.Length < targetCnt && FG_Fighters.Length < 15)
+            FG_SpawnFighter(FG_Fighters.Length + 1)
+        while (FG_Fighters.Length > targetCnt && FG_Fighters.Length > 1)
+            FG_Fighters.Pop()
+
+        if (ts != "" && ts != FG_LastTS) {
+            FG_LastTS := ts
+            if (cmd == "CLEAN") {
+                FG_Splatters := []
+                FG_ThrownIcons := []
+            } else if (cmd == "ADD_SCAFFOLD") {
+                FG_SpawnLadder("SCAFFOLD")
+                FG_ShowPow("SCAFFOLD BUILT!", FG_Ladders[FG_Ladders.Length].x + 40, FG_Ladders[FG_Ladders.Length].topY)
+                FG_PlaySFX("spawn")
+            } else if (cmd == "ADD_PLAT_LADDER") {
+                FG_SpawnLadder("PLATFORM")
+                FG_ShowPow("PLATFORM LADDER!", FG_Ladders[FG_Ladders.Length].x + 30, FG_Ladders[FG_Ladders.Length].topY)
+                FG_PlaySFX("spawn")
+            } else if (cmd == "CLEAR_LADDERS") {
+                FG_Ladders := []
+                FG_PlaySFX("boing")
+            } else if (cmd == "ADD_FIGHTER") {
+                newest := FG_Fighters[FG_Fighters.Length]
+                FG_ShowPow("NEW CHALLENGER!", newest.x, newest.y)
+                FG_PlaySFX("spawn")
+            } else if (cmd == "RESET_FIGHTERS") {
+                FG_LassoStage := 0
+                FG_ShowPow("SQUAD RESET!", A_ScreenWidth / 2, A_ScreenHeight / 2)
+                FG_PlaySFX("boing")
+            } else if (cmd == "SWARM" && FG_Active) {
+                moves := ["PUNCH", "KICK", "SHOOT", "THROW_ICONS", "THROW"]
+                for f in FG_Fighters {
+                    if (f.id == 1 && FG_LassoStage == 0)
+                        FG_TriggerMove(f, "LASSO")
+                    else
+                        FG_TriggerMove(f, moves[Mod(f.id - 1, moves.Length) + 1])
+                }
+            } else if (cmd != "" && cmd != "SYNC" && FG_Active) {
+                for f in FG_Fighters {
+                    if (cmd == "LASSO" || cmd == "THROW") {
+                        if (f.id == 1)
+                            FG_TriggerMove(f, cmd)
+                    } else {
+                        FG_TriggerMove(f, cmd)
+                    }
+                }
+            }
+        }
+    }
+}
+
+FG_Atan2(y, x) {
+    return DllCall("msvcrt\atan2", "Double", y, "Double", x, "CDecl Double")
+}
+
+FG_ShowPow(txt, x, y) {
+    global FG_PowText, FG_PowX, FG_PowY, FG_PowTimer
+    FG_PowText := txt, FG_PowX := x - 45, FG_PowY := y - 28, FG_PowTimer := 18
+}
+
+FG_AddSplatter(x, y, count := 7) {
+    global FG_Splatters
+    Loop count {
+        FG_Splatters.Push({
+            x: x + Random(-28, 28),
+            y: y + Random(-28, 28),
+            r: Random(4, 13),
+            life: Random(300, 550)
+        })
+    }
+    while (FG_Splatters.Length > 130)
+        FG_Splatters.RemoveAt(1)
+}
+FG_ScanUIElement() {
+    global FG_pUIA, FG_TargetElemPlat, FG_Active
+    if (!FG_Active || !FG_pUIA)
+        return
+    try {
+        MouseGetPos(&mx, &my)
+        pt := (mx & 0xFFFFFFFF) | (my << 32)
+        ComCall(7, FG_pUIA, "Int64", pt, "Ptr*", &pElem := 0)
+        if (pElem) {
+            rect := Buffer(16, 0)
+            ComCall(43, pElem, "Ptr", rect)
+            ObjRelease(pElem)
+            l := NumGet(rect, 0, "Int"), t := NumGet(rect, 4, "Int")
+            r := NumGet(rect, 8, "Int"), b := NumGet(rect, 12, "Int")
+            w := r - l, h := b - t
+            if (w >= 24 && w <= 650 && h >= 12 && h <= 160 && t > 20 && t < A_ScreenHeight - 70) {
+                FG_TargetElemPlat := {l: l, t: t, r: r, b: b}
+                return
+            }
+        }
+    }
+    FG_TargetElemPlat := ""
+}
+
+FG_GetAllPlatforms() {
+    global FG_Ladders, FG_TargetElemPlat, FG_hwnd
+    platforms := []
+    if (IsObject(FG_TargetElemPlat))
+        platforms.Push(FG_TargetElemPlat)
+
+    for lad in FG_Ladders {
+        if (lad.type == "SCAFFOLD") {
+            platforms.Push({l: lad.x, t: lad.topY, r: lad.x + lad.w, b: lad.botY})
+            platforms.Push({l: lad.x, t: lad.topY + 120, r: lad.x + lad.w, b: lad.botY})
+            platforms.Push({l: lad.x, t: lad.topY + 240, r: lad.x + lad.w, b: lad.botY})
+        } else {
+            platforms.Push({l: lad.x + 28, t: lad.topY, r: lad.x + lad.w, b: lad.botY})
+        }
+    }
+
+    for winId in WinGetList() {
+        if (winId == FG_hwnd)
+            continue
+        try {
+            if (WinGetMinMax(winId) == -1)
+                continue
+            cls := WinGetClass(winId)
+            if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd")
+                continue
+            WinGetPos(&wx, &wy, &ww, &wh, winId)
+            if (ww > 140 && wh > 100 && wy > 25 && wy < A_ScreenHeight - 80)
+                platforms.Push({l: wx, t: wy, r: wx + ww, b: wy + wh})
+        }
+    }
+    return platforms
+}
+
+FG_TriggerMove(f, moveName, tx := "", ty := "", isPvP := false) {
+    global FG_LassoOwner, FG_LassoX, FG_LassoY, FG_LassoStage, FG_DecoyActive, FG_DecoyX, FG_DecoyY, FG_DecoyVX, FG_DecoyVY, FG_DecoyLife, FG_DecoyTrail, FG_DesktopIcons
+
+    if (tx == "" || ty == "") {
+        MouseGetPos(&mx, &my)
+        tx := mx + f.flankX, ty := my
+    }
+
+    dx := tx - f.x
+    dy := ty - (f.y - 48)
+    f.dir := (dx >= 0) ? 1 : -1
+
+    if (moveName == "PUNCH") {
+        f.x := tx - f.dir * 34
+        f.y := Min(A_ScreenHeight - 60, ty + 38)
+        f.state := "PUNCH", f.timer := 14
+        FG_ShowPow("POW!", tx, ty)
+        FG_AddSplatter(tx, ty, 6)
+        if (!isPvP)
+            FG_KnockMouse(f.dir * Random(18, 35), Random(-15, 15))
+        else
+            FG_KnockNearestFighter(f, tx, ty, f.dir * 12.0, -7.0)
+        FG_PlaySFX("punch")
+    } else if (moveName == "KICK") {
+        f.x := tx - f.dir * 52
+        f.y := Min(A_ScreenHeight - 60, ty + 38)
+        f.state := "KICK", f.timer := 16, f.vy := -8.5, f.vx := f.dir * 6.5
+        FG_ShowPow("WHACK!", tx, ty)
+        FG_AddSplatter(tx, ty, 8)
+        if (!isPvP)
+            FG_KnockMouse(f.dir * Random(30, 55), Random(-25, 25))
+        else
+            FG_KnockNearestFighter(f, tx, ty, f.dir * 16.0, -10.5)
+        FG_PlaySFX("kick")
+    } else if (moveName == "SHOOT") {
+        f.state := "SHOOT", f.timer := 24, f.aim := FG_Atan2(dy, dx)
+    } else if (moveName == "LASSO") {
+        f.state := "LASSO", f.timer := 42
+        FG_LassoOwner := f.id, FG_LassoStage := 1
+        FG_LassoX := f.x, FG_LassoY := f.y - 55
+        FG_DecoyTrail := []
+        FG_PlaySFX("lasso")
+    } else if (moveName == "THROW") {
+        f.x := tx - f.dir * 25
+        f.y := Min(A_ScreenHeight - 60, ty + 38)
+        f.state := "THROW", f.timer := 24
+        FG_DecoyActive := true, FG_DecoyX := tx, FG_DecoyY := ty, FG_DecoyVX := 0, FG_DecoyVY := 0, FG_DecoyLife := 150
+        FG_DecoyTrail := []
+        FG_AddSplatter(tx, ty, 6)
+        if (!isPvP)
+            FG_KnockMouse(f.dir * 45, -35)
+        else
+            FG_KnockNearestFighter(f, tx, ty, f.dir * 18.0, -12.0)
+        FG_PlaySFX("punch")
+    } else if (moveName == "THROW_ICONS" && FG_DesktopIcons.Length > 0) {
+        f.state := "THROW_ICON", f.timer := 20
+        f.heldIcon := FG_DesktopIcons[Random(1, FG_DesktopIcons.Length)]
+        FG_PlaySFX("spawn")
+    }
+}
+
+FG_KnockNearestFighter(attacker, tx, ty, kvx, kvy) {
+    global FG_Fighters
+    for other in FG_Fighters {
+        if (other.id == attacker.id)
+            continue
+        if (Sqrt((other.x - tx)**2 + ((other.y - 35) - ty)**2) < 55 && other.state != "HURT") {
+            other.state := "HURT", other.timer := 16
+            other.vx := kvx, other.vy := kvy
+            other.dir := (kvx >= 0) ? -1 : 1
+            break
+        }
+    }
+}
+FG_GameLoop() {
+    global FG_Active, FG_AutoAI, FG_Fighters, FG_Bullets, FG_TargetElemPlat, FG_Splatters, FG_Ladders, FG_ThrownIcons
+    global FG_SparkX, FG_SparkY, FG_SparkTimer, FG_PowText, FG_PowX, FG_PowY, FG_PowTimer, FG_PrevMX, FG_PrevMY
+    global FG_LassoOwner, FG_LassoX, FG_LassoY, FG_LassoStage, FG_DecoyActive, FG_DecoyX, FG_DecoyY, FG_DecoyVX, FG_DecoyVY, FG_DecoyLife, FG_DecoyTrail
+
+    if (!FG_Active)
+        return
+
+    MouseGetPos(&mx, &my)
+    mouseSpeed := Sqrt((mx - FG_PrevMX)**2 + (my - FG_PrevMY)**2)
+    FG_PrevMX := mx, FG_PrevMY := my
+
+    ; Detect if mouse is off-screen (pinned to VM window borders)
+    mouseOffScreen := (mx <= 3 || mx >= A_ScreenWidth - 4 || my <= 3 || my >= A_ScreenHeight - 4)
+
+    platforms := FG_GetAllPlatforms()
+    floorY := A_ScreenHeight - 60
+
+    if (FG_PowTimer > 0)
+        FG_PowTimer -= 1
+
+    for f in FG_Fighters {
+        isPvP := false
+        if (mouseOffScreen && FG_Fighters.Length > 1) {
+            bestDist := 999999.0
+            rival := ""
+            for other in FG_Fighters {
+                if (other.id == f.id)
+                    continue
+                d := Sqrt((other.x - f.x)**2 + (other.y - f.y)**2)
+                if (d < bestDist) {
+                    bestDist := d
+                    rival := other
+                }
+            }
+            if (IsObject(rival)) {
+                isPvP := true
+                tx := rival.x - (f.dir * 18)
+                ty := rival.y - 38
+            } else {
+                tx := A_ScreenWidth / 2 + f.flankX
+                ty := floorY - 38
+            }
+        } else {
+            tx := mx + f.flankX
+            ty := my
+        }
+
+        dx := tx - f.x
+        dy := ty - (f.y - 48)
+        dist := Sqrt(dx*dx + dy*dy)
+
+        if (!mouseOffScreen) {
+            mDist := Sqrt((mx - f.x)**2 + (my - (f.y - 42))**2)
+            if (mDist < 42 && mouseSpeed > 55 && f.state != "HURT") {
+                f.state := "HURT", f.timer := 14
+                f.dir := (mx >= f.x) ? 1 : -1
+                f.vx := -f.dir * 12.0, f.vy := -7.5
+                FG_SparkX := mx, FG_SparkY := my, FG_SparkTimer := 10
+                FG_ShowPow("GRR!", f.x, f.y - 55)
+                FG_AddSplatter(f.x, f.y - 40, 5)
+                FG_PlaySFX("hurt")
+            }
+        }
+
+        if (f.timer > 0) {
+            f.timer -= 1
+            if (f.timer == 0 && f.state != "CLIMB") {
+                f.state := "RUN"
+                if (FG_LassoOwner == f.id)
+                    FG_LassoStage := 0
+            }
+        }
+        if (f.muzzle > 0)
+            f.muzzle -= 1
+        if (f.drop > 0)
+            f.drop -= 1
+
+        onGround := (Abs(f.vy) < 0.1 && f.state != "CLIMB" && f.state != "JUMP")
+
+        if (f.state == "CLIMB") {
+            f.x := f.wallX, f.y -= 5.5
+            f.vx := 0.0, f.vy := 0.0, f.phase += 0.38
+            if (f.y <= f.topY) {
+                f.y := f.topY, f.vy := -2.0, f.vx := f.dir * 5.0, f.state := "RUN"
+            }
+            if (ty > f.y + 130 && Random(1, 25) == 1)
+                f.state := "JUMP", f.vx := -f.dir * 5.0
+        } else if (f.state == "LASSO" && FG_LassoOwner == f.id) {
+            f.dir := (dx >= 0) ? 1 : -1
+            f.phase += 0.45
+            handX := f.x + f.dir * 12, handY := f.y - 54
+            if (FG_LassoStage == 1) {
+                FG_LassoX += (tx - FG_LassoX) * 0.28
+                FG_LassoY += (ty - FG_LassoY) * 0.28
+                if (Sqrt((tx - FG_LassoX)**2 + (ty - FG_LassoY)**2) < 22 || f.timer < 24) {
+                    FG_LassoStage := 2
+                    FG_DecoyActive := true, FG_DecoyX := tx, FG_DecoyY := ty, FG_DecoyVX := 0, FG_DecoyVY := 0, FG_DecoyLife := 50
+                    FG_DecoyTrail := []
+                    FG_SparkX := tx, FG_SparkY := ty, FG_SparkTimer := 8
+                    FG_ShowPow("GOTCHA!", tx, ty)
+                    FG_AddSplatter(tx, ty, 5)
+                    if (!isPvP)
+                        FG_KnockMouse((handX - mx) * 0.25, (handY - my) * 0.25)
+                    else
+                        FG_KnockNearestFighter(f, tx, ty, (handX - tx) * 0.15, -8.0)
+                    FG_PlaySFX("boing")
+                }
+            } else if (FG_LassoStage == 2) {
+                FG_LassoX += (handX - FG_LassoX) * 0.22
+                FG_LassoY += (handY - FG_LassoY) * 0.22
+                FG_DecoyX := FG_LassoX, FG_DecoyY := FG_LassoY
+                FG_DecoyTrail.Push({x: FG_DecoyX, y: FG_DecoyY})
+                if (FG_DecoyTrail.Length > 14)
+                    FG_DecoyTrail.RemoveAt(1)
+            }
+        } else if (f.state == "THROW") {
+            if (f.timer > 12) {
+                FG_DecoyX := f.x, FG_DecoyY := f.y - 78
+            } else if (f.timer == 12) {
+                throwDir := (f.x < A_ScreenWidth / 2) ? 1 : -1
+                f.dir := throwDir
+                FG_DecoyVX := throwDir * 34.0
+                FG_DecoyVY := -18.0
+                FG_SparkX := FG_DecoyX, FG_SparkY := FG_DecoyY, FG_SparkTimer := 12
+                FG_ShowPow("YEET!", FG_DecoyX, FG_DecoyY)
+                if (!isPvP)
+                    FG_KnockMouse(throwDir * 65, -40)
+                FG_PlaySFX("throw")
+            }
+        } else if (f.state == "THROW_ICON") {
+            f.vx *= 0.7
+            f.dir := (tx >= f.x) ? 1 : -1
+            if (f.timer == 10 && f.heldIcon != 0) {
+                startX := f.x, startY := f.y - 76
+                flightTime := Max(12.0, Min(22.0, dist / 28.0))
+                ivx := (tx - startX) / flightTime
+                ivy := ((ty - startY) / flightTime) - (0.5 * 0.55 * flightTime)
+                FG_ThrownIcons.Push({hIcon: f.heldIcon, ownerId: f.id, x: startX, y: startY, vx: ivx, vy: ivy, life: 130, hitTarget: false})
+                while (FG_ThrownIcons.Length > 35)
+                    FG_ThrownIcons.RemoveAt(1)
+                f.heldIcon := 0
+                FG_PlaySFX("throw")
+            }
+        } else if (f.state == "SHOOT") {
+            f.vx *= 0.7
+            f.dir := (dx >= 0) ? 1 : -1
+            f.aim := FG_Atan2(dy, dx)
+            if (f.timer == 20 || f.timer == 12 || f.timer == 4) {
+                FG_Bullets.Push({style: f.style, ownerId: f.id, x: f.x + Cos(f.aim) * 34, y: (f.y - 52) + Sin(f.aim) * 34, vx: Cos(f.aim) * 24.0, vy: Sin(f.aim) * 24.0, life: 45})
+                f.muzzle := 4
+                FG_PlaySFX("laser")
+            }
+        } else if (f.state == "PUNCH" || f.state == "KICK") {
+            f.phase += 0.5
+        }
+        else if (f.state == "RUN") {
+            f.dir := (dx >= 0) ? 1 : -1
+            if (FG_AutoAI) {
+                if (dist > 150 && dist < 750 && onGround && Random(1, 28) == 1) {
+                    pick := Random(1, 3)
+                    if (pick == 1 && FG_LassoStage == 0)
+                        FG_TriggerMove(f, "LASSO", tx, ty, isPvP)
+                    else if (pick == 2)
+                        FG_TriggerMove(f, "THROW_ICONS", tx, ty, isPvP)
+                    else
+                        FG_TriggerMove(f, "SHOOT", tx, ty, isPvP)
+                } else if (Abs(dx) > 32) {
+                    f.vx := f.dir * f.speed, f.phase += 0.44
+                } else {
+                    f.vx *= 0.6, f.phase += 0.15
+                    if (dist < 75 && Random(1, 3) == 1) {
+                        atk := Random(1, 4)
+                        FG_TriggerMove(f, atk == 1 ? "PUNCH" : (atk == 2 ? "KICK" : (atk == 3 ? "THROW" : "THROW_ICONS")), tx, ty, isPvP)
+                    }
+                }
+
+                for lad in FG_Ladders {
+                    ladClimbX := lad.x + 16
+                    if (Abs(f.x - ladClimbX) < 18 && f.y > lad.topY + 25 && f.y <= lad.botY + 10) {
+                        if (ty < f.y - 25 || Random(1, 55) == 1) {
+                            f.state := "CLIMB", f.dir := 1, f.wallX := ladClimbX, f.topY := lad.topY, f.timer := 140
+                            break
+                        }
+                    }
+                }
+
+                if (f.state == "RUN") {
+                    for p in platforms {
+                        if (f.y > p.t + 30 && f.y <= p.b + 15) {
+                            if (Abs(f.x - p.l) < 16 && (ty < f.y - 40 || Random(1, 95) == 1)) {
+                                f.state := "CLIMB", f.dir := 1, f.wallX := p.l, f.topY := p.t, f.timer := 120
+                                break
+                            } else if (Abs(f.x - p.r) < 16 && (ty < f.y - 40 || Random(1, 95) == 1)) {
+                                f.state := "CLIMB", f.dir := -1, f.wallX := p.r, f.topY := p.t, f.timer := 120
+                                break
+                            }
+                        }
+                    }
+                }
+
+                if (dy < -45 && onGround) {
+                    targetY := (!isPvP && IsObject(FG_TargetElemPlat)) ? FG_TargetElemPlat.t : ty
+                    heightNeeded := Max(115.0, (f.y - targetY) + 45.0)
+                    f.vy := -Min(32.0, Sqrt(2.0 * 0.85 * heightNeeded))
+                    f.vx := Max(-11.0, Min(11.0, dx * 0.05))
+                    f.state := "JUMP", f.timer := 24
+                } else if (dy > 65 && f.y < floorY - 10 && onGround) {
+                    f.drop := 18, f.vy := 3.5, f.state := "JUMP", f.timer := 18
+                }
+            } else {
+                f.vx *= 0.75, f.phase += 0.08
+            }
+        } else if (f.state == "HURT") {
+            f.phase += 0.5
+        }
+
+        if (f.state != "CLIMB") {
+            prevY := f.y
+            f.x += f.vx, f.y += f.vy
+            f.vy += 0.85
+
+            landed := false
+            if (f.vy >= 0 && f.drop == 0) {
+                for p in platforms {
+                    if (f.x >= p.l - 6 && f.x <= p.r + 6) {
+                        if (prevY <= p.t + 10 && f.y >= p.t && ty <= p.t + 85) {
+                            f.y := p.t, f.vy := 0.0, landed := true
+                            break
+                        }
+                    }
+                }
+            }
+            if (!landed && f.y >= floorY) {
+                f.y := floorY, f.vy := 0.0, landed := true
+            }
+            if (landed && f.state != "HURT")
+                f.vx *= 0.82
+        }
+        f.x := Max(25, Min(A_ScreenWidth - 25, f.x))
+    }
+    DllCall("gdiplus\GdipGraphicsClear", "Ptr", FG_pGraphics, "UInt", 0x00000000)
+
+    ; --- Draw Scaffold FG_Ladders & Platform FG_Ladders ---
+    for lad in FG_Ladders {
+        if (lad.type == "SCAFFOLD") {
+            xL := lad.x, xR := lad.x + lad.w
+            xMid := lad.x + 30
+            FG_DrawLimb(xL, lad.topY - 22, xL, lad.botY, FG_pPenScaffold)
+            FG_DrawLimb(xMid, lad.topY, xMid, lad.botY, FG_pPenScaffold)
+            FG_DrawLimb(xR, lad.topY - 22, xR, lad.botY, FG_pPenScaffold)
+            FG_DrawLimb(xL, lad.topY - 22, xR, lad.topY - 22, FG_pPenScaffold)
+            FG_DrawLimb(xMid, lad.topY, xR, lad.topY + 120, FG_pPenSteel)
+            FG_DrawLimb(xR, lad.topY, xMid, lad.topY + 120, FG_pPenSteel)
+            FG_DrawLimb(xMid, lad.topY + 120, xR, lad.topY + 240, FG_pPenSteel)
+            FG_DrawLimb(xR, lad.topY + 120, xMid, lad.topY + 240, FG_pPenSteel)
+            FG_DrawLimb(xMid, lad.topY + 240, xR, lad.botY, FG_pPenSteel)
+            FG_DrawLimb(xR, lad.topY + 240, xMid, lad.botY, FG_pPenSteel)
+            FG_DrawLimb(xL, lad.topY, xR, lad.topY, FG_pPenPlank)
+            FG_DrawLimb(xL, lad.topY + 120, xR, lad.topY + 120, FG_pPenPlank)
+            FG_DrawLimb(xL, lad.topY + 240, xR, lad.topY + 240, FG_pPenPlank)
+            ry := lad.topY + 18
+            while (ry < lad.botY) {
+                FG_DrawLimb(xL, ry, xMid, ry, FG_pPenSteel)
+                ry += 20
+            }
+        } else {
+            xBaseL := lad.x, xTopL := lad.x + 28, xTopR := lad.x + lad.w, xBaseR := lad.x + lad.w + 10
+            FG_DrawLimb(xBaseL, lad.botY - 6, xTopL, lad.topY - 24, FG_pPenScaffold)
+            FG_DrawLimb(xBaseL + 26, lad.botY - 6, xTopL + 26, lad.topY, FG_pPenScaffold)
+            FG_DrawLimb(xTopR, lad.topY - 24, xBaseR, lad.botY - 6, FG_pPenSteel)
+            FG_DrawLimb(xTopL, lad.topY - 24, xTopR, lad.topY - 24, FG_pPenScaffold)
+            FG_DrawLimb(xTopL, lad.topY, xTopR, lad.topY, FG_pPenPlank)
+            steps := 8
+            Loop steps {
+                t := A_Index / (steps + 1)
+                rx := xBaseL + (xTopL - xBaseL) * t
+                ry := (lad.botY - 6) + (lad.topY - (lad.botY - 6)) * t
+                FG_DrawLimb(rx, ry, rx + 26, ry, FG_pPenSteel)
+            }
+            DllCall("gdiplus\GdipFillEllipse", "Ptr", FG_pGraphics, "Ptr", FG_HeadBrushes[1], "Float", xBaseL - 4, "Float", lad.botY - 8, "Float", 8.0, "Float", 8.0)
+            DllCall("gdiplus\GdipFillEllipse", "Ptr", FG_pGraphics, "Ptr", FG_HeadBrushes[1], "Float", xBaseR - 4, "Float", lad.botY - 8, "Float", 8.0, "Float", 8.0)
+        }
+    }
+
+    ; --- Draw Cartoon Paint FG_Splatters ---
+    spIdx := FG_Splatters.Length
+    while (spIdx >= 1) {
+        sp := FG_Splatters[spIdx]
+        sp.life -= 1
+        if (sp.life <= 0) {
+            FG_Splatters.RemoveAt(spIdx)
+        } else {
+            DllCall("gdiplus\GdipFillEllipse", "Ptr", FG_pGraphics, "Ptr", FG_pBrushSplat, "Float", sp.x - sp.r, "Float", sp.y - sp.r, "Float", sp.r * 2.0, "Float", sp.r * 2.0)
+        }
+        spIdx -= 1
+    }
+
+    ; --- Render All Stickmen ---
+    for f in FG_Fighters {
+        bodyPen := FG_BodyPens[f.style]
+        headBrush := FG_HeadBrushes[f.style]
+
+        if (f.state == "CLIMB") {
+            s := Sin(f.phase)
+            hipX := f.x - f.dir * 10, hipY := f.y - 26
+            shoulderX := f.x - f.dir * 9, shoulderY := hipY - 26
+            headX := shoulderX + f.dir * 2, headY := shoulderY - 13
+            lHandX := f.x, lHandY := shoulderY - 10 + s * 12
+            rHandX := f.x, rHandY := shoulderY - 10 - s * 12
+            lFootX := f.x - f.dir * 2, lFootY := hipY + 16 - s * 10
+            rFootX := f.x - f.dir * 2, rFootY := hipY + 16 + s * 10
+        } else {
+            hipX := f.x, hipY := f.y - 28
+            lean := (f.state == "RUN") ? (f.dir * 6) : (f.state == "HURT" ? -f.dir * 14 : f.dir * 4)
+            shoulderX := hipX + lean, shoulderY := hipY - 26
+            headX := shoulderX + (lean * 0.4), headY := shoulderY - 14
+
+            if (f.state == "LASSO") {
+                lFootX := hipX - f.dir * 14, lFootY := f.y
+                rFootX := hipX + f.dir * 14, rFootY := f.y
+                lHandX := shoulderX - f.dir * 12, lHandY := shoulderY + 6
+                rHandX := shoulderX + f.dir * 14 + Cos(f.phase) * 8, rHandY := shoulderY - 14 + Sin(f.phase) * 8
+            } else if ((f.state == "THROW" && f.timer > 12) || (f.state == "THROW_ICON" && f.timer > 10)) {
+                lFootX := hipX - 12, lFootY := f.y
+                rFootX := hipX + 12, rFootY := f.y
+                lHandX := shoulderX - 10, lHandY := shoulderY - 22
+                rHandX := shoulderX + 10, rHandY := shoulderY - 22
+            } else if (f.state == "SHOOT") {
+                lFootX := hipX - f.dir * 12, lFootY := f.y
+                rFootX := hipX + f.dir * 14, rFootY := f.y
+                lHandX := shoulderX + Cos(f.aim) * 18, lHandY := shoulderY + Sin(f.aim) * 18
+                rHandX := shoulderX + Cos(f.aim) * 22, rHandY := shoulderY + Sin(f.aim) * 22
+            } else if (f.state == "PUNCH" || (f.state == "THROW" && f.timer <= 12) || (f.state == "THROW_ICON" && f.timer <= 10)) {
+                lFootX := hipX - f.dir * 12, lFootY := f.y
+                rFootX := hipX + f.dir * 14, rFootY := f.y
+                lHandX := shoulderX - f.dir * 10, lHandY := shoulderY + 8
+                rHandX := shoulderX + f.dir * 34, rHandY := shoulderY - 2
+            } else if (f.state == "KICK") {
+                lFootX := hipX - f.dir * 8, lFootY := hipY + 16
+                rFootX := hipX + f.dir * 36, rFootY := hipY - 12
+                lHandX := shoulderX - f.dir * 14, lHandY := shoulderY + 10
+                rHandX := shoulderX + f.dir * 12, rHandY := shoulderY - 12
+            } else {
+                s := Sin(f.phase), c := Cos(f.phase)
+                lFootX := hipX - s * 16, lFootY := f.y - Max(0, c * 8)
+                rFootX := hipX + s * 16, rFootY := f.y - Max(0, -c * 8)
+                lHandX := shoulderX + s * 15, lHandY := shoulderY + 14 - Abs(s * 6)
+                rHandX := shoulderX - s * 15, rHandY := shoulderY + 14 - Abs(s * 6)
+            }
+        }
+
+        FG_DrawLimb(hipX, hipY, shoulderX, shoulderY, bodyPen)
+        FG_DrawLimb(hipX, hipY, lFootX, lFootY, bodyPen)
+        FG_DrawLimb(hipX, hipY, rFootX, rFootY, bodyPen)
+        FG_DrawLimb(shoulderX, shoulderY, lHandX, lHandY, bodyPen)
+        FG_DrawLimb(shoulderX, shoulderY, rHandX, rHandY, bodyPen)
+
+        if (f.state == "THROW_ICON" && f.timer > 10 && f.heldIcon != 0) {
+            DllCall("DrawIconEx", "Ptr", FG_hdcMem, "Int", Integer(headX - 16), "Int", Integer(headY - 42), "Ptr", f.heldIcon, "Int", 32, "Int", 32, "UInt", 0, "Ptr", 0, "UInt", 3)
+        }
+
+        if (f.state == "LASSO" && FG_LassoOwner == f.id && FG_LassoStage > 0) {
+            DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", FG_pPenRope, "Float", rHandX, "Float", rHandY, "Float", FG_LassoX, "Float", FG_LassoY)
+            DllCall("gdiplus\GdipDrawEllipse", "Ptr", FG_pGraphics, "Ptr", FG_pPenRope, "Float", FG_LassoX - 14, "Float", FG_LassoY - 8, "Float", 28.0, "Float", 16.0)
+        }
+
+        if (f.state == "SHOOT") {
+            bx := rHandX + Cos(f.aim) * 16, by := rHandY + Sin(f.aim) * 16
+            DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", FG_pPenGun, "Float", rHandX, "Float", rHandY, "Float", bx, "Float", by)
+            if (f.muzzle > 0)
+                DllCall("gdiplus\GdipFillEllipse", "Ptr", FG_pGraphics, "Ptr", FG_pBrushFlash, "Float", bx - 6, "Float", by - 6, "Float", 12.0, "Float", 12.0)
+        }
+
+        DllCall("gdiplus\GdipFillEllipse", "Ptr", FG_pGraphics, "Ptr", headBrush, "Float", headX - 9, "Float", headY - 9, "Float", 18.0, "Float", 18.0)
+        DllCall("gdiplus\GdipDrawEllipse", "Ptr", FG_pGraphics, "Ptr", FG_pPenHeadOutline, "Float", headX - 9, "Float", headY - 9, "Float", 18.0, "Float", 18.0)
+    }
+    ; --- Update & Draw Flying/Bouncing Desktop Icons ---
+    icIdx := FG_ThrownIcons.Length
+    while (icIdx >= 1) {
+        ic := FG_ThrownIcons[icIdx]
+        ic.life -= 1
+        ic.x += ic.vx
+        ic.y += ic.vy
+        ic.vy += 0.55
+
+        ; Hit Mouse Cursor (when on screen)
+        if (!ic.hitTarget && !mouseOffScreen && Sqrt((mx - (ic.x + 16))**2 + (my - (ic.y + 16))**2) < 28) {
+            ic.hitTarget := true
+            FG_KnockMouse(ic.vx * 1.4, ic.vy * 1.4)
+            ic.vx := -ic.vx * 0.55 + Random(-4, 4)
+            ic.vy := -7.5
+            FG_SparkX := mx, FG_SparkY := my, FG_SparkTimer := 10
+            FG_ShowPow("BONK!", mx, my)
+            FG_AddSplatter(mx, my, 7)
+            FG_PlaySFX("hurt")
+        }
+
+        ; Hit Rival Stickman (when brawling off-screen)
+        if (!ic.hitTarget && mouseOffScreen) {
+            for other in FG_Fighters {
+                if (other.id == ic.ownerId)
+                    continue
+                if (Sqrt((other.x - (ic.x + 16))**2 + ((other.y - 35) - (ic.y + 16))**2) < 32) {
+                    ic.hitTarget := true
+                    other.state := "HURT", other.timer := 16
+                    other.vx := ic.vx * 0.65, other.vy := -8.5
+                    ic.vx := -ic.vx * 0.5
+                    ic.vy := -6.5
+                    FG_SparkX := other.x, FG_SparkY := other.y - 35, FG_SparkTimer := 10
+                    FG_ShowPow("BONK!", other.x, other.y - 50)
+                    FG_AddSplatter(other.x, other.y - 35, 7)
+                    FG_PlaySFX("hurt")
+                    break
+                }
+            }
+        }
+
+        if (ic.x <= 5) {
+            ic.x := 5, ic.vx := Abs(ic.vx) * 0.75
+        } else if (ic.x >= A_ScreenWidth - 36) {
+            ic.x := A_ScreenWidth - 36, ic.vx := -Abs(ic.vx) * 0.75
+        }
+        if (ic.y >= floorY - 28) {
+            ic.y := floorY - 28
+            ic.vy := -Abs(ic.vy) * 0.65
+            ic.vx *= 0.85
+            if (Abs(ic.vy) > 3.5)
+                FG_PlaySFX("boing")
+        }
+
+        DllCall("DrawIconEx", "Ptr", FG_hdcMem, "Int", Integer(ic.x), "Int", Integer(ic.y), "Ptr", ic.hIcon, "Int", 32, "Int", 32, "UInt", 0, "Ptr", 0, "UInt", 3)
+
+        if (ic.life <= 0)
+            FG_ThrownIcons.RemoveAt(icIdx)
+        icIdx -= 1
+    }
+
+    if (FG_DecoyActive) {
+        FG_DecoyLife -= 1
+        if (FG_LassoStage == 0) {
+            FG_DecoyX += FG_DecoyVX, FG_DecoyY += FG_DecoyVY
+            FG_DecoyVY += 0.65
+            bounced := false
+            if (FG_DecoyX <= 10) {
+                FG_DecoyX := 10, FG_DecoyVX := Abs(FG_DecoyVX) * 0.88, bounced := true
+            } else if (FG_DecoyX >= A_ScreenWidth - 20) {
+                FG_DecoyX := A_ScreenWidth - 20, FG_DecoyVX := -Abs(FG_DecoyVX) * 0.88, bounced := true
+            }
+            if (FG_DecoyY <= 10) {
+                FG_DecoyY := 10, FG_DecoyVY := Abs(FG_DecoyVY) * 0.85, bounced := true
+            } else if (FG_DecoyY >= floorY) {
+                FG_DecoyY := floorY, FG_DecoyVY := -Abs(FG_DecoyVY) * 0.82, FG_DecoyVX *= 0.92
+                if (Abs(FG_DecoyVY) > 4.0)
+                    bounced := true
+            }
+            if (bounced) {
+                FG_SparkX := FG_DecoyX, FG_SparkY := FG_DecoyY, FG_SparkTimer := 7
+                FG_ShowPow("BOING!", FG_DecoyX, FG_DecoyY)
+                FG_AddSplatter(FG_DecoyX, FG_DecoyY, 4)
+                FG_PlaySFX("boing")
+            }
+            FG_DecoyTrail.Push({x: FG_DecoyX, y: FG_DecoyY})
+            if (FG_DecoyTrail.Length > 18)
+                FG_DecoyTrail.RemoveAt(1)
+        }
+
+        tLen := FG_DecoyTrail.Length
+        if (tLen >= 2) {
+            Loop tLen - 1 {
+                pt1 := FG_DecoyTrail[A_Index], pt2 := FG_DecoyTrail[A_Index + 1]
+                DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", FG_pPenTrail, "Float", pt1.x + 4, "Float", pt1.y + 6, "Float", pt2.x + 4, "Float", pt2.y + 6)
+            }
+        }
+        FG_DrawLimb(FG_DecoyX, FG_DecoyY, FG_DecoyX, FG_DecoyY + 18, FG_BodyPens[1])
+        FG_DrawLimb(FG_DecoyX, FG_DecoyY, FG_DecoyX + 13, FG_DecoyY + 13, FG_BodyPens[1])
+        FG_DrawLimb(FG_DecoyX, FG_DecoyY + 18, FG_DecoyX + 6, FG_DecoyY + 13, FG_BodyPens[1])
+        FG_DrawLimb(FG_DecoyX + 13, FG_DecoyY + 13, FG_DecoyX + 6, FG_DecoyY + 13, FG_BodyPens[1])
+
+        if (FG_DecoyLife <= 0) {
+            FG_DecoyActive := false
+            FG_DecoyTrail := []
+        }
+    }
+
+    i := FG_Bullets.Length
+    while (i >= 1) {
+        b := FG_Bullets[i]
+        b.x += b.vx, b.y += b.vy, b.life -= 1
+        hitSomething := false
+
+        if (!mouseOffScreen && Sqrt((mx - b.x)**2 + (my - b.y)**2) < 24) {
+            FG_SparkX := b.x, FG_SparkY := b.y, FG_SparkTimer := 8
+            FG_ShowPow("ZAP!", b.x, b.y)
+            FG_AddSplatter(b.x, b.y, 6)
+            FG_KnockMouse(b.vx * 0.9, b.vy * 0.9)
+            FG_PlaySFX("boing")
+            hitSomething := true
+        } else if (mouseOffScreen) {
+            for other in FG_Fighters {
+                if (other.id == b.ownerId)
+                    continue
+                if (Sqrt((other.x - b.x)**2 + ((other.y - 38) - b.y)**2) < 28) {
+                    other.state := "HURT", other.timer := 12
+                    other.vx := b.vx * 0.45, other.vy := -6.5
+                    FG_SparkX := b.x, FG_SparkY := b.y, FG_SparkTimer := 8
+                    FG_ShowPow("ZAP!", b.x, b.y)
+                    FG_AddSplatter(b.x, b.y, 6)
+                    FG_PlaySFX("hurt")
+                    hitSomething := true
+                    break
+                }
+            }
+        }
+
+        if (hitSomething || b.life <= 0 || b.x < 0 || b.x > A_ScreenWidth || b.y < 0 || b.y > A_ScreenHeight) {
+            FG_Bullets.RemoveAt(i)
+        } else {
+            lPen := (Mod(b.style, 2) == 1) ? FG_pPenLaser1 : FG_pPenLaser2
+            DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", lPen, "Float", b.x - b.vx * 0.6, "Float", b.y - b.vy * 0.6, "Float", b.x, "Float", b.y)
+        }
+        i -= 1
+    }
+
+    if (FG_SparkTimer > 0) {
+        FG_SparkTimer -= 1
+        r := (10 - FG_SparkTimer) * 3.5
+        Loop 6 {
+            ang := A_Index * 1.047
+            DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", FG_pPenSpark, "Float", FG_SparkX, "Float", FG_SparkY, "Float", FG_SparkX + Cos(ang) * r, "Float", FG_SparkY + Sin(ang) * r)
+        }
+    }
+
+    if (FG_PowTimer > 0 && FG_PowText != "") {
+        FG_PowTimer -= 1
+        FG_PowY -= 0.8
+        rectF := Buffer(16, 0)
+        NumPut("Float", FG_PowX, rectF, 0), NumPut("Float", FG_PowY, rectF, 4)
+        NumPut("Float", 240.0, rectF, 8), NumPut("Float", 40.0, rectF, 12)
+        DllCall("gdiplus\GdipDrawString", "Ptr", FG_pGraphics, "WStr", FG_PowText, "Int", -1, "Ptr", FG_pFont, "Ptr", rectF, "Ptr", 0, "Ptr", FG_pBrushPow)
+    }
+
+    FG_UpdateLayered()
+}
+
+FG_DrawLimb(x1, y1, x2, y2, pen) {
+    global FG_pGraphics, FG_pPenGlow
+    DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", FG_pPenGlow, "Float", x1, "Float", y1, "Float", x2, "Float", y2)
+    DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", pen, "Float", x1, "Float", y1, "Float", x2, "Float", y2)
+}
+
+FG_UpdateLayered() {
+    global FG_hwnd, FG_hdcScreen, FG_hdcMem
+    ptZero := Buffer(8, 0), sz := Buffer(8, 0)
+    NumPut("Int", A_ScreenWidth, sz, 0), NumPut("Int", A_ScreenHeight, sz, 4)
+    bf := Buffer(4, 0)
+    NumPut("UChar", 0, bf, 0), NumPut("UChar", 0, bf, 1), NumPut("UChar", 255, bf, 2), NumPut("UChar", 1, bf, 3)
+    DllCall("UpdateLayeredWindow", "Ptr", FG_hwnd, "Ptr", FG_hdcScreen, "Ptr", ptZero, "Ptr", sz, "Ptr", FG_hdcMem, "Ptr", ptZero, "UInt", 0, "Ptr", bf, "UInt", 2)
+}
+

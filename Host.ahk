@@ -1,4 +1,4 @@
-#Requires AutoHotkey v2.0
+﻿#Requires AutoHotkey v2.0
 #SingleInstance Force
 
 ; ==============================================================================
@@ -3492,7 +3492,19 @@ OpenPrankControllerGui(*) {
     RetroCmdFile  := ConfigDir "\retro_cmd.txt"
     BadDogCmdFile := ConfigDir "\baddog_cmd.txt"
     GooseCmdFile  := ConfigDir "\goose_cmd.txt"
-    PhrasesFile   := ConfigDir "\goose_phrases.txt"
+    PhrasesFile    := ConfigDir "\goose_phrases.txt"
+    StickCmdFile   := ConfigDir "\stickman_cmd.txt"
+    FakeSecCmdFile := ConfigDir "\fakesec_cmd.txt"
+    StickActive    := false
+    StickCount     := 4
+    StickCmdFile   := ConfigDir "\stickman_cmd.txt"
+    FakeSecCmdFile := ConfigDir "\fakesec_cmd.txt"
+    StickActive    := false
+    StickCount     := 4
+    StickCmdFile   := ConfigDir "\stickman_cmd.txt"
+    FakeSecCmdFile := ConfigDir "\fakesec_cmd.txt"
+    StickActive    := false
+    StickCount     := 4
 
     KilroyIniFile   := ConfigDir "\kilroy_settings.ini"
     KilroyLinesFile := ConfigDir "\kilroy_lines.txt"
@@ -3534,17 +3546,17 @@ OpenPrankControllerGui(*) {
     LeftTabBtns  := []
     LeftTabCtrls := [[], [], [], []]
     for idx, lbl in ["1. Chaos & Win11", "2. Idiot Popups", "3. Neko Cat", "4. Kilroy"] {
-        btn := PrankGui.Add("Button", "x12 y" (48 + (idx - 1) * 44) " w108 h38", lbl)
-        btn.SetFont("s8 Bold cEF4444", "Segoe UI")
+        btn := PrankGui.Add("Text", "x12 y" (48 + (idx - 1) * 44) " w108 h38 Center +0x200 +Border Background27272A cEF4444", lbl)
+        btn.SetFont("s8 Bold", "Segoe UI")
         btn.OnEvent("Click", ((i, *) => SelectLeftTab(i)).Bind(idx))
         LeftTabBtns.Push(btn)
     }
 
     RightTabBtns  := []
-    RightTabCtrls := [[], [], []]
-    for idx, lbl in ["5. Destroyer", "6. Bad Dog!", "7. Goose"] {
-        btn := PrankGui.Add("Button", "x780 y" (48 + (idx - 1) * 44) " w106 h38", lbl)
-        btn.SetFont("s8 Bold cEF4444", "Segoe UI")
+    RightTabCtrls := [[], [], [], []]
+    for idx, lbl in ["5. Destroyer", "6. Bad Dog!", "7. Goose", "8. Stickmen"] {
+        btn := PrankGui.Add("Text", "x780 y" (48 + (idx - 1) * 44) " w106 h38 Center +0x200 +Border Background27272A cEF4444", lbl)
+        btn.SetFont("s8 Bold", "Segoe UI")
         btn.OnEvent("Click", ((i, *) => SelectRightTab(i)).Bind(idx))
         RightTabBtns.Push(btn)
     }
@@ -3558,10 +3570,21 @@ OpenPrankControllerGui(*) {
         return c
     }
 
-    AddR(t, ctrlType, opts, text?) {
+                        AddR(t, ctrlType, opts, text?) {
         c := IsSet(text) ? PrankGui.Add(ctrlType, opts, text) : PrankGui.Add(ctrlType, opts)
         RightTabCtrls[t].Push(c)
         return c
+    }
+
+    AddRBlueBtn(t, opts, label, callback, stayBlue := false) {
+        btn := PrankGui.Add("Text", opts " Center +Border +0x200 Background3F3F46 cFFFFFF", label)
+        btn.OnEvent("Click", (*) => (
+            btn.Opt("Background2563EB cFFFFFF"), btn.Redraw(),
+            (!stayBlue ? SetTimer(() => (IsObject(PrankGui) && !(btn == BtnToggleStick && StickActive) ? (btn.Opt("Background3F3F46 cFFFFFF"), btn.Redraw()) : 0), -600) : 0),
+            callback()
+        ))
+        RightTabCtrls[t].Push(btn)
+        return btn
     }
 
     ; LEFT TAB 1: CHAOS & PRANKS + WINDOWS 11 SCREENS
@@ -3801,6 +3824,105 @@ OpenPrankControllerGui(*) {
     BtnCharge.OnEvent("Click",      (*) => TriggerGoose("chase"))
     BtnClearGoose.OnEvent("Click",  (*) => SendGooseCmd("ClearAll", "1"))
 
+    ; RIGHT TAB 4 (TAB 8): STICKMAN SQUAD & FAKE SECURITY ALERTS
+    PrankGui.SetFont("s9 Bold c38BDF8", "Segoe UI")
+    AddR(4, "GroupBox", "x462 y50 w304 h195", "Stickman Scambait Cursor Defense")
+    PrankGui.SetFont("s9 Bold", "Segoe UI")
+
+    BtnToggleStick := AddRBlueBtn(4, "x472 y72 w284 h34", "🔴 STICKMEN OFF (Show & Swarm)", ToggleStickPower, true)
+
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+    AddRBlueBtn(4, "x472 y112 w139 h26", "➕ Add Fighter", (*) => (StickCount := Min(15, StickCount + 1), SendStickBridge("ADD_FIGHTER")))
+    AddRBlueBtn(4, "x617 y112 w139 h26", "↺ Reset Squad (4)", (*) => (StickCount := 4, SendStickBridge("RESET_FIGHTERS")))
+
+    AddRBlueBtn(4, "x472 y144 w139 h28", "⚔️ Swarm Attack!", (*) => (SetStickState(true), SendStickBridge("SWARM")))
+    AddRBlueBtn(4, "x617 y144 w139 h28", "🗑️ Throw Icons", (*) => (SetStickState(true), SendStickBridge("THROW_ICONS")))
+
+    AddRBlueBtn(4, "x472 y178 w91 h26", "+ Scaffold", (*) => SendStickBridge("ADD_SCAFFOLD"))
+    AddRBlueBtn(4, "x569 y178 w91 h26", "+ Ladder", (*) => SendStickBridge("ADD_PLAT_LADDER"))
+    AddRBlueBtn(4, "x665 y178 w91 h26", "🧹 Clean", (*) => SendStickBridge("CLEAN"))
+
+    ChkStickAI  := AddR(4, "Checkbox", "x472 y214 w95 Checked", "Relentless AI")
+    ChkStickKb  := AddR(4, "Checkbox", "x570 y214 w95 Checked", "Knockback")
+    ChkStickSfx := AddR(4, "Checkbox", "x670 y214 w85 Checked", "8-Bit SFX")
+    for c in [ChkStickAI, ChkStickKb, ChkStickSfx]
+        c.OnEvent("Click", (*) => SendStickBridge("SYNC"))
+
+    PrankGui.SetFont("s9 Bold cF43F5E", "Segoe UI")
+    AddR(4, "GroupBox", "x462 y252 w304 h192", "Fake Virus Scan, Ransomware & Errors")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    AddRBlueBtn(4, "x472 y276 w284 h34", "🛡️ Fake Windows Defender Virus Scan", (*) => SendFakeSecBridge("DEFENDER"))
+    AddRBlueBtn(4, "x472 y316 w284 h34", "🔒 Scambait Ransomware Lock Screen", (*) => SendFakeSecBridge("RANSOM"))
+    AddRBlueBtn(4, "x472 y356 w284 h34", "⚠️ Dodging & Multiplying Error Swarm", (*) => SendFakeSecBridge("ERROR_SWARM"))
+    AddRBlueBtn(4, "x472 y396 w284 h34", "🧹 Clear All Fake Security Alerts", (*) => SendFakeSecBridge("STOP_ALL"))
+
+    ; RIGHT TAB 4 (TAB 8): STICKMAN SQUAD & FAKE SECURITY ALERTS
+    PrankGui.SetFont("s9 Bold c38BDF8", "Segoe UI")
+    AddR(4, "GroupBox", "x462 y50 w304 h195", "Stickman Scambait Cursor Defense")
+    PrankGui.SetFont("s9 Bold", "Segoe UI")
+
+    BtnToggleStick := AddRBlueBtn(4, "x472 y72 w284 h34", "🔴 STICKMEN OFF (Show & Swarm)", ToggleStickPower, true)
+
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+    AddRBlueBtn(4, "x472 y112 w139 h26", "➕ Add Fighter", (*) => (StickCount := Min(15, StickCount + 1), SendStickBridge("ADD_FIGHTER")))
+    AddRBlueBtn(4, "x617 y112 w139 h26", "↺ Reset Squad (4)", (*) => (StickCount := 4, SendStickBridge("RESET_FIGHTERS")))
+
+    AddRBlueBtn(4, "x472 y144 w139 h28", "⚔️ Swarm Attack!", (*) => (SetStickState(true), SendStickBridge("SWARM")))
+    AddRBlueBtn(4, "x617 y144 w139 h28", "🗑️ Throw Icons", (*) => (SetStickState(true), SendStickBridge("THROW_ICONS")))
+
+    AddRBlueBtn(4, "x472 y178 w91 h26", "+ Scaffold", (*) => SendStickBridge("ADD_SCAFFOLD"))
+    AddRBlueBtn(4, "x569 y178 w91 h26", "+ Ladder", (*) => SendStickBridge("ADD_PLAT_LADDER"))
+    AddRBlueBtn(4, "x665 y178 w91 h26", "🧹 Clean", (*) => SendStickBridge("CLEAN"))
+
+    ChkStickAI  := AddR(4, "Checkbox", "x472 y214 w95 Checked", "Relentless AI")
+    ChkStickKb  := AddR(4, "Checkbox", "x570 y214 w95 Checked", "Knockback")
+    ChkStickSfx := AddR(4, "Checkbox", "x670 y214 w85 Checked", "8-Bit SFX")
+    for c in [ChkStickAI, ChkStickKb, ChkStickSfx]
+        c.OnEvent("Click", (*) => SendStickBridge("SYNC"))
+
+    PrankGui.SetFont("s9 Bold cF43F5E", "Segoe UI")
+    AddR(4, "GroupBox", "x462 y252 w304 h192", "Fake Virus Scan, Ransomware & Errors")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    AddRBlueBtn(4, "x472 y276 w284 h34", "🛡️ Fake Windows Defender Virus Scan", (*) => SendFakeSecBridge("DEFENDER"))
+    AddRBlueBtn(4, "x472 y316 w284 h34", "🔒 Scambait Ransomware Lock Screen", (*) => SendFakeSecBridge("RANSOM"))
+    AddRBlueBtn(4, "x472 y356 w284 h34", "⚠️ Dodging & Multiplying Error Swarm", (*) => SendFakeSecBridge("ERROR_SWARM"))
+    AddRBlueBtn(4, "x472 y396 w284 h34", "🧹 Clear All Fake Security Alerts", (*) => SendFakeSecBridge("STOP_ALL"))
+
+    ; RIGHT TAB 4 (TAB 8): STICKMAN SQUAD & FAKE SECURITY ALERTS
+    PrankGui.SetFont("s9 Bold c38BDF8", "Segoe UI")
+    AddR(4, "GroupBox", "x462 y50 w304 h195", "Stickman Scambait Cursor Defense")
+    PrankGui.SetFont("s9 Bold", "Segoe UI")
+
+    BtnToggleStick := AddRBlueBtn(4, "x472 y72 w284 h34", "🔴 STICKMEN OFF (Show & Swarm)", ToggleStickPower, true)
+
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+    AddRBlueBtn(4, "x472 y112 w139 h26", "➕ Add Fighter", (*) => (StickCount := Min(15, StickCount + 1), SendStickBridge("ADD_FIGHTER")))
+    AddRBlueBtn(4, "x617 y112 w139 h26", "↺ Reset Squad (4)", (*) => (StickCount := 4, SendStickBridge("RESET_FIGHTERS")))
+
+    AddRBlueBtn(4, "x472 y144 w139 h28", "⚔️ Swarm Attack!", (*) => (SetStickState(true), SendStickBridge("SWARM")))
+    AddRBlueBtn(4, "x617 y144 w139 h28", "🗑️ Throw Icons", (*) => (SetStickState(true), SendStickBridge("THROW_ICONS")))
+
+    AddRBlueBtn(4, "x472 y178 w91 h26", "+ Scaffold", (*) => SendStickBridge("ADD_SCAFFOLD"))
+    AddRBlueBtn(4, "x569 y178 w91 h26", "+ Ladder", (*) => SendStickBridge("ADD_PLAT_LADDER"))
+    AddRBlueBtn(4, "x665 y178 w91 h26", "🧹 Clean", (*) => SendStickBridge("CLEAN"))
+
+    ChkStickAI  := AddR(4, "Checkbox", "x472 y214 w95 Checked", "Relentless AI")
+    ChkStickKb  := AddR(4, "Checkbox", "x570 y214 w95 Checked", "Knockback")
+    ChkStickSfx := AddR(4, "Checkbox", "x670 y214 w85 Checked", "8-Bit SFX")
+    for c in [ChkStickAI, ChkStickKb, ChkStickSfx]
+        c.OnEvent("Click", (*) => SendStickBridge("SYNC"))
+
+    PrankGui.SetFont("s9 Bold cF43F5E", "Segoe UI")
+    AddR(4, "GroupBox", "x462 y252 w304 h192", "Fake Virus Scan, Ransomware & Errors")
+    PrankGui.SetFont("s8 Norm cE4E4E7", "Segoe UI")
+
+    AddRBlueBtn(4, "x472 y276 w284 h34", "🛡️ Fake Windows Defender Virus Scan", (*) => SendFakeSecBridge("DEFENDER"))
+    AddRBlueBtn(4, "x472 y316 w284 h34", "🔒 Scambait Ransomware Lock Screen", (*) => SendFakeSecBridge("RANSOM"))
+    AddRBlueBtn(4, "x472 y356 w284 h34", "⚠️ Dodging & Multiplying Error Swarm", (*) => SendFakeSecBridge("ERROR_SWARM"))
+    AddRBlueBtn(4, "x472 y396 w284 h34", "🧹 Clear All Fake Security Alerts", (*) => SendFakeSecBridge("STOP_ALL"))
+
     ; GLOBAL EMERGENCY STOP & CLEAR BUTTON
     PrankGui.SetFont("s10 Bold", "Segoe UI")
     BtnKillAll := PrankGui.Add("Button", "x12 y464 w874 h38", "🛑 STOP & CLEAR ALL PRANKS, WIN11, POPUPS, KILROY, CAT, DOG & GOOSE")
@@ -3859,7 +3981,7 @@ OpenPrankControllerGui(*) {
     }
 
     CheckVirtualBoxStatus(*) {
-        if !IsObject(PrankGui)
+        if !IsObject(PrankGui) || !DllCall("IsWindow", "Ptr", BtnFocusVBox.Hwnd) || !DllCall("IsWindow", "Ptr", BtnFocusVBox.Hwnd) || !DllCall("IsWindow", "Ptr", BtnFocusVBox.Hwnd)
             return
         if WinExist("ahk_exe VirtualBoxVM.exe")
             BtnFocusVBox.Text := "🟢 Focus VBox"
@@ -3953,6 +4075,15 @@ OpenPrankControllerGui(*) {
         }
         SyncPrankState()
         SendOneShotAction("stop_all")
+        SetStickState(false)
+        SendStickBridge("SYNC")
+        SendFakeSecBridge("STOP_ALL")
+        SetStickState(false)
+        SendStickBridge("SYNC")
+        SendFakeSecBridge("STOP_ALL")
+        SetStickState(false)
+        SendStickBridge("SYNC")
+        SendFakeSecBridge("STOP_ALL")
 
         kilroyOn := false
         BtnPower.Text := "Kilroy: OFF"
@@ -4014,7 +4145,19 @@ OpenPrankControllerGui(*) {
             RetroCmdFile    := ConfigDir "\retro_cmd.txt"
             BadDogCmdFile   := ConfigDir "\baddog_cmd.txt"
             GooseCmdFile    := ConfigDir "\goose_cmd.txt"
-            PhrasesFile     := ConfigDir "\goose_phrases.txt"
+            PhrasesFile    := ConfigDir "\goose_phrases.txt"
+    StickCmdFile   := ConfigDir "\stickman_cmd.txt"
+    FakeSecCmdFile := ConfigDir "\fakesec_cmd.txt"
+    StickActive    := false
+    StickCount     := 4
+    StickCmdFile   := ConfigDir "\stickman_cmd.txt"
+    FakeSecCmdFile := ConfigDir "\fakesec_cmd.txt"
+    StickActive    := false
+    StickCount     := 4
+    StickCmdFile   := ConfigDir "\stickman_cmd.txt"
+    FakeSecCmdFile := ConfigDir "\fakesec_cmd.txt"
+    StickActive    := false
+    StickCount     := 4
             KilroyIniFile   := ConfigDir "\kilroy_settings.ini"
             KilroyLinesFile := ConfigDir "\kilroy_lines.txt"
             KilroySayFile   := ConfigDir "\kilroy_say.txt"
@@ -4292,6 +4435,41 @@ OpenPrankControllerGui(*) {
         SendGooseCmd("Action", ActionName)
     }
 
+    ToggleStickPower(*) {
+        SetStickState(!StickActive)
+        SendStickBridge(StickActive ? "SWARM" : "SYNC")
+    }
+
+    SetStickState(state) {
+        StickActive := state
+        BtnToggleStick.Text := StickActive ? "🟢 STICKMEN ACTIVE! (Click to Hide)" : "🔴 STICKMEN OFF (Show & Swarm)"
+        BtnToggleStick.Opt(StickActive ? "Background2563EB cFFFFFF" : "Background3F3F46 cFFFFFF")
+        BtnToggleStick.Redraw()
+    }
+
+    SendStickBridge(action) {
+        payload := "ACT=" (StickActive ? "1" : "0") "|CNT=" StickCount "|AI=" ChkStickAI.Value "|SFX=" ChkStickSfx.Value "|KB=" ChkStickKb.Value "|CMD=" action "|TS=" A_TickCount
+        try {
+            tmp := StickCmdFile ".tmp"
+            if FileExist(tmp)
+                FileDelete(tmp)
+            FileAppend(payload, tmp, "UTF-8")
+            FileMove(tmp, StickCmdFile, true)
+            StatusBar.SetText("Stickmen: " action " (" FormatTime(, "HH:mm:ss") ")")
+        }
+    }
+
+    SendFakeSecBridge(cmd) {
+        try {
+            tmp := FakeSecCmdFile ".tmp"
+            if FileExist(tmp)
+                FileDelete(tmp)
+            FileAppend(cmd, tmp, "UTF-8")
+            FileMove(tmp, FakeSecCmdFile, true)
+            StatusBar.SetText("Fake Security: " cmd " (" FormatTime(, "HH:mm:ss") ")")
+        }
+    }
+
     SendGooseCmd(Action, Val) {
         SendCmd(GooseCmdFile, Action, Val)
     }
@@ -4333,6 +4511,8 @@ StopAllPranks(*) {
     try FileAppend("KillAll=1`r`n", SharedDir "\retro_cmd.txt", "UTF-8")
     try FileAppend("SetActive=0`r`nClearProps=1`r`n", SharedDir "\baddog_cmd.txt", "UTF-8")
     try FileAppend("SetActive=0`r`nClearAll=1`r`n", SharedDir "\goose_cmd.txt", "UTF-8")
+    try FileAppend("ACT=0|CNT=4|AI=1|SFX=1|KB=1|CMD=SYNC|TS=" A_TickCount, SharedDir "\stickman_cmd.txt", "UTF-8")
+    try FileAppend("STOP_ALL", SharedDir "\fakesec_cmd.txt", "UTF-8")
 }
 
 ; --- Page 11: Unicode Scrambler ---
@@ -5579,3 +5759,40 @@ ClearScambaitLogs(*) {
 }
 
 
+
+
+
+; ==============================================================================
+; HANDS-FREE VOICE RECOGNITION ("Show", "Hide", "Attack", "Icons", "Virus", "Ransom")
+; ==============================================================================
+try {
+    global pVoiceListener := ComObject("SAPI.SpInprocRecognizer")
+    pVoiceListener.AudioInput := pVoiceListener.GetAudioInputs().Item(0)
+    global pVoiceCtx := pVoiceListener.CreateRecoContext()
+    global pVoiceGram := pVoiceCtx.CreateGrammar()
+    pVoiceGram.DictationSetState(0)
+    pRule := pVoiceGram.Rules().Add("ScambaitVoice", 0x1 | 0x20)
+    pState := pRule.InitialState()
+    for word in ["Show", "Hide", "Attack", "Icons", "Virus", "Ransom"]
+        pState.AddWordTransition(ComValue(13, 0), word)
+    pVoiceGram.Rules().Commit()
+    pVoiceGram.CmdSetRuleState("ScambaitVoice", 1)
+    pVoiceGram.Rules().Commit()
+    ComObjConnect(pVoiceCtx, "OnVoice_")
+}
+
+OnVoice_Recognition(StreamNum, StreamPos, RecogType, Result) {
+    global SharedDir
+    spoken := Result.PhraseInfo().GetText()
+    if (spoken = "Show" || spoken = "Attack") {
+        try FileAppend("ACT=1|CNT=4|AI=1|SFX=1|KB=1|CMD=SWARM|TS=" A_TickCount, SharedDir "\stickman_cmd.txt", "UTF-8")
+    } else if (spoken = "Hide") {
+        try FileAppend("ACT=0|CNT=4|AI=1|SFX=1|KB=1|CMD=SYNC|TS=" A_TickCount, SharedDir "\stickman_cmd.txt", "UTF-8")
+    } else if (spoken = "Icons") {
+        try FileAppend("ACT=1|CNT=4|AI=1|SFX=1|KB=1|CMD=THROW_ICONS|TS=" A_TickCount, SharedDir "\stickman_cmd.txt", "UTF-8")
+    } else if (spoken = "Virus") {
+        try FileAppend("DEFENDER", SharedDir "\fakesec_cmd.txt", "UTF-8")
+    } else if (spoken = "Ransom") {
+        try FileAppend("RANSOM", SharedDir "\fakesec_cmd.txt", "UTF-8")
+    }
+}

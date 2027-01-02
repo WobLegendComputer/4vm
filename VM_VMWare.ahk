@@ -16,6 +16,8 @@ CoordMode("Mouse", "Screen")
 ; --- Initialize #HotIf State Globals FIRST ---
 global HostKillAuthorized := false
 global IsInputLocked := false
+global GreyView := 0, GreySort := 0, GreyRefresh := 0, GreyNew := 0, GreyExpBg := 0, GreyNewBg := 0, GreyDisplay := 0, GreyPersonal := 0, GreyTerminal := 0, GreyMoreOpts := 0
+global NetLagActive := false, DropClicksOn := false
 global ActiveScreenMode := ""
 global dlBlocked := false, devBlocked := false
 global MasterActive := 1, ProtectCopyCut := 1, ProtectRename := 1, ProtectDelete := 1, ProtectRecycleBin := 1
@@ -33,10 +35,10 @@ if !DirExist(SharedDir) {
     Loop 20 {
         if DirExist(SharedDir)
             break
-        if DirExist("\\VBOXSVR\VMControl") {
-            try RunWait('net use Z: "\\VBOXSVR\VMControl"', , "Hide")
-        } else if DirExist("\\VBOXSVR\Config") {
-            SharedDir := "\\VBOXSVR\Config"
+        if DirExist("\\vmware-host\Shared Folders\VMControl") {
+            try RunWait('net use Z: "\\vmware-host\Shared Folders\VMControl"', , "Hide")
+        } else if DirExist("\\vmware-host\Shared\Config") {
+            SharedDir := "\\vmware-host\Shared\Config"
             break
         }
         Sleep(500)
@@ -49,7 +51,7 @@ if FileExist(SharedDir "\watchdog.exe") && !ProcessExist("watchdog.exe") {
 
 
 if !DirExist(SharedDir) {
-    MsgBox("FOUT: \\vmware-host\Shared Folders\VMControl\Config niet gevonden in de VM!`n`nControleer in VirtualBox: Apparaten -> Gedeelde mappen -> Automatisch aankoppelen op Z:", "Verbinding mislukt", "Icon!")
+    MsgBox("FOUT: \\vmware-host\Shared Folders\VMControl\Config niet gevonden in de VM!`n`nControleer in VMware: Apparaten -> Gedeelde mappen -> Automatisch aankoppelen op Z:", "Verbinding mislukt", "Icon!")
     ExitApp()
 }
 
@@ -88,7 +90,7 @@ global HoneypotLogFile := SharedDir "\honeypot_log.txt"
 global WallpaperToggle := false
 global NetLagActive := false, NetLagMs := 500, DropClicksOn := false, LastScambaitCmdID := ""
 
-global DriveZAlertOn := 1, DriveZMode := 1, DriveZTitle := "z:\", DriveZMsg := "Windows can't find 'z:\'. Check the spelling and try again."
+global DriveZAlertOn := 1, DriveZMode := 1, DriveZTitle := "\\vmware-host\Shared Folders\VMControl\", DriveZMsg := "Windows can't find '\\vmware-host\Shared Folders\VMControl\'. Check the spelling and try again."
 global LockOverlay   := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale")
 LockOverlay.BackColor := "000000"
 WinSetTransparent(1, LockOverlay)
@@ -168,6 +170,108 @@ SetTimer(WatchForFakeErrors, 250)
 SetTimer(PollScambaitIni, 300)
 SetTimer(WatchHoneypotFiles, 400)
 
+; --- Menu Setting & Window Grey-Out Globals & Hook ---
+global DisableClose := 0, DisableMax := 0, DisableMin := 0, DisableSysMenu := 0
+global DisableAppRightClick := 0, HideDesktopIcons := 0, HideTaskbar := 0, TargetExe := ""
+global GreyView := 0, GreySort := 0, GreyRefresh := 0, GreyNew := 0, GreyExpBg := 0
+global GreyNewBg := 0, GreyDisplay := 0, GreyPersonal := 0, GreyTerminal := 0, GreyMoreOpts := 0
+
+global MenuHookProc := CallbackCreate(OnMenuPopupStart, "Fast", 7)
+global hMenuHook := DllCall("SetWinEventHook", "UInt", 0x0006, "UInt", 0x0006,
+    "Ptr", 0, "Ptr", MenuHookProc, "UInt", 0, "UInt", 0, "UInt", 0x0000, "Ptr")
+
+SetTimer(EnforceMenuAndWindowRules, 500)
+; --- Kilroy Peeking Overlay Globals & Timers ---
+global KilroyImgPath  := SharedDir "\kilroy.png"
+global KilroyIniFile  := SharedDir "\kilroy_settings.ini"
+global KilroySayFile  := SharedDir "\kilroy_say.txt"
+global KilroyFlagFile := SharedDir "\kilroy_trigger.txt"
+global KilroyOffFile  := SharedDir "\kilroy_off.txt"
+
+global pKilroyBitmap := 0, kilroyOrigW := 200, kilroyOrigH := 150
+global kilroyTargetPeek := Integer(IniRead(KilroyIniFile, "Settings", "PeekHeight", 85))
+global kilroyImgW := Integer(IniRead(KilroyIniFile, "Settings", "ImgWidth", 200))
+global kilroyHandCut := Integer(IniRead(KilroyIniFile, "Settings", "HandCut", 55))
+global kilroyImgH := 150, kilroyPeekOffset := 0, kilroyLastHwnd := 0
+global kilroyBubbleActive := false, kilroyBubbleW := 240, kilroyBubbleH := 80
+
+global KilroyHeadGui   := Gui("-Caption +E0x80000 +LastFound +ToolWindow +E0x20")
+global KilroyHandGui   := Gui("-Caption +E0x80000 +LastFound +ToolWindow +AlwaysOnTop +E0x20")
+global KilroyBubbleGui := Gui("-Caption +E0x80000 +LastFound +ToolWindow +AlwaysOnTop +E0x20")
+
+if FileExist(KilroyImgPath) {
+    pKilroyBitmap := Kilroy_CreateBitmapFromFile(KilroyImgPath)
+    kilroyOrigW   := Kilroy_GetImageWidth(pKilroyBitmap)
+    kilroyOrigH   := Kilroy_GetImageHeight(pKilroyBitmap)
+    if (kilroyOrigW > 0 && kilroyOrigH > 0) {
+        kilroyImgH := Round(kilroyOrigH * (kilroyImgW / kilroyOrigW))
+        KilroyHeadGui.Show("NA")
+        KilroyHandGui.Show("NA")
+        RebuildKilroyLayers()
+        KilroyHeadGui.Hide()
+        KilroyHandGui.Hide()
+    }
+}
+
+SetTimer(UpdateVMKilroy, 15)
+SetTimer(SyncKilroyFromHost, 250)
+
+; --- Idiot Popups, Neko Cat, Desktop Destroyer, Bad Dog & Goose Globals ---
+global IdiotCmdFile  := SharedDir "\idiot_cmd.txt"
+global RetroCmdFile  := SharedDir "\retro_cmd.txt"
+global BadDogCmdFile := SharedDir "\baddog_cmd.txt"
+global GooseCmdFile  := SharedDir "\goose_cmd.txt"
+
+global WindowsList := [], MaxWindows := 12, FlashState := false
+global AudioOn := true, JingleStep := 0, IdiotText := "you are an idiot"
+
+global NekoActive := false, NekoPounce := true, NekoX := 100, NekoY := 100
+global LastMX := 0, LastMY := 0, IdleTicks := 0, NekoStep := 0
+
+global NekoGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+NekoGui.BackColor := "F97316"
+NekoGui.MarginX := 0, NekoGui.MarginY := 0
+NekoGui.SetFont("s26", "Segoe UI Emoji")
+global NekoLbl := NekoGui.Add("Text", "w56 h56 Center BackgroundTrans", "🐱")
+NekoGui.Show("x-2000 y-2000 w56 h56 NoActivate")
+DllCall("SetWindowRgn", "Ptr", NekoGui.Hwnd, "Ptr", DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 56, "Int", 56, "Int", 28, "Int", 28, "Ptr"), "Int", 1)
+NekoGui.Hide()
+
+global DestroyGuis := [], TermiteList := []
+
+global DogActive := false, Discipline := "Moderate"
+global DogX := A_ScreenWidth // 2, DogY := A_ScreenHeight // 2
+global DogTargetX := Random(100, A_ScreenWidth - 150), DogTargetY := Random(100, A_ScreenHeight - 150)
+global DogStepTick := 0, DogBusyTimer := 0, PoopTrackSteps := 0
+global PoopSpots := [], PropGuis := [], BarkGui := ""
+
+global DogGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+DogGui.BackColor := "D97706"
+DogGui.MarginX := 0, DogGui.MarginY := 0
+DogGui.SetFont("s30", "Segoe UI Emoji")
+DogGui.Add("Text", "w64 h64 Center BackgroundTrans", "🐕")
+DogGui.Show("x-2000 y-2000 w64 h64 NoActivate")
+DllCall("SetWindowRgn", "Ptr", DogGui.Hwnd, "Ptr", DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 64, "Int", 64, "Int", 32, "Int", 32, "Ptr"), "Int", 1)
+DogGui.Hide()
+
+global GooseActive := false, GooseMode := "wander"
+global GooseX := 60, GooseY := A_ScreenHeight // 2
+global GooseTargetX := Random(150, A_ScreenWidth - 150), GooseTargetY := Random(150, A_ScreenHeight - 150)
+global DragTicks := 0, GooseTick := 0, Footprints := [], NoteGuis := []
+global HonkGui := "", HonkW := 240, HonkH := 34
+
+global GooseGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+GooseGui.BackColor := "F8FAFC"
+GooseGui.MarginX := 0, GooseGui.MarginY := 0
+GooseGui.SetFont("s30", "Segoe UI Emoji")
+GooseGui.Add("Text", "w64 h64 Center BackgroundTrans", "🦢")
+GooseGui.Show("x-2000 y-2000 w64 h64 NoActivate")
+DllCall("SetWindowRgn", "Ptr", GooseGui.Hwnd, "Ptr", DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 64, "Int", 64, "Int", 32, "Int", 32, "Ptr"), "Int", 1)
+GooseGui.Hide()
+
+SetTimer(CheckAllChaosHostCmds, 150)
+
+
 OnClipboardChange(OnVMClipboardChanged)
 OnExit(MasterVmExitCleanup)
 
@@ -187,6 +291,20 @@ MasterVmExitCleanup(ExitReason, ExitCode) {
     DestroyMarkerGui()
     CleanupAllVisuals()
     DestroyFakeBar()
+        DisableClose := 0, DisableMax := 0, DisableMin := 0, DisableSysMenu := 0
+    DisableAppRightClick := 0, HideDesktopIcons := 0, HideTaskbar := 0
+    GreyView := 0, GreySort := 0, GreyRefresh := 0, GreyNew := 0, GreyExpBg := 0
+    GreyNewBg := 0, GreyDisplay := 0, GreyPersonal := 0, GreyTerminal := 0, GreyMoreOpts := 0
+    SetTaskbarVisibility(true)
+    SetDesktopIconsVisibility(true)
+    for key in ["DisableClose", "DisableMax", "DisableMin", "DisableSysMenu", "DisableAppRightClick", "HideDesktopIcons", "HideTaskbar"]
+        try IniWrite("0", ConfigFile, "Restrictions", key)
+    for key in ["GreyView", "GreySort", "GreyRefresh", "GreyNew", "GreyExpBg", "GreyNewBg", "GreyDisplay", "GreyPersonal", "GreyTerminal", "GreyMoreOpts"]
+        try IniWrite("0", ConfigFile, "DesktopMenu", key)
+HideAllKilroyGuis()
+if (pKilroyBitmap)
+    DllCall("gdiplus\GdipDisposeImage", "Ptr", pKilroyBitmap)
+
     return 0
 }
 
@@ -245,7 +363,7 @@ PollSettingsIni() {
             UpdateWindowsHostsFile(SitesActive, SitesList)
         }
 
-        ; --- 3. File Protection & Drive Z:\ Alert ---
+        ; --- 3. File Protection & Drive \\vmware-host\Shared Folders\VMControl\ Alert ---
         MasterActive      := Integer(IniRead(ConfigFile, "Protection", "MasterActive", "1"))
         ProtectCopyCut    := Integer(IniRead(ConfigFile, "Protection", "ProtectCopyCut", "1"))
         ProtectRename     := Integer(IniRead(ConfigFile, "Protection", "ProtectRename", "1"))
@@ -257,11 +375,11 @@ PollSettingsIni() {
 
         DriveZAlertOn     := Integer(IniRead(ConfigFile, "Protection", "DriveZAlertOn", "1"))
         DriveZMode        := Integer(IniRead(ConfigFile, "Protection", "DriveZMode", "1"))
-        DriveZTitle       := IniRead(ConfigFile, "Protection", "DriveZTitle", "z:\")
-        DriveZMsg         := IniRead(ConfigFile, "Protection", "DriveZMsg", "Windows can't find 'z:\'. Check the spelling and try again.")
+        DriveZTitle       := IniRead(ConfigFile, "Protection", "DriveZTitle", "\\vmware-host\Shared Folders\VMControl\")
+        DriveZMsg         := IniRead(ConfigFile, "Protection", "DriveZMsg", "Windows can't find '\\vmware-host\Shared Folders\VMControl\'. Check the spelling and try again.")
 
         static LastDriveZState := -1
-        ; Zorg dat Windows zelf geen "Windows can't find 'Z:\'" foutmelding geeft
+        ; Zorg dat Windows zelf geen "Windows can't find '\\vmware-host\Shared Folders\VMControl\'" foutmelding geeft
         regPol := "HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"
         try {
             RegDelete(regPol, "NoDrives")
@@ -342,7 +460,7 @@ EmergencyUnfreezeEverything(*) {
     BlockInput("MouseMoveOff")
     try IniWrite("0", ConfigFile, "InputLock", "Active")
 
-    ; 3. Unlock Folder Protection, Drive Z:\ Guard, App Blocker & Website Blocker
+    ; 3. Unlock Folder Protection, Drive \\vmware-host\Shared Folders\VMControl\ Guard, App Blocker & Website Blocker
     MasterActive      := 0
     DriveZAlertOn     := 0
     AppsActive        := 0
@@ -401,6 +519,22 @@ EmergencyUnfreezeEverything(*) {
 
     ; 7. Close Kiosk Edge Windows & Confirm with Double Beep
     try Run("taskkill /F /IM msedge.exe", , "Hide")
+        DisableClose := 0, DisableMax := 0, DisableMin := 0, DisableSysMenu := 0
+    DisableAppRightClick := 0, HideDesktopIcons := 0, HideTaskbar := 0
+    GreyView := 0, GreySort := 0, GreyRefresh := 0, GreyNew := 0, GreyExpBg := 0
+    GreyNewBg := 0, GreyDisplay := 0, GreyPersonal := 0, GreyTerminal := 0, GreyMoreOpts := 0
+    SetTaskbarVisibility(true)
+    SetDesktopIconsVisibility(true)
+    for key in ["DisableClose", "DisableMax", "DisableMin", "DisableSysMenu", "DisableAppRightClick", "HideDesktopIcons", "HideTaskbar"]
+        try IniWrite("0", ConfigFile, "Restrictions", key)
+    for key in ["GreyView", "GreySort", "GreyRefresh", "GreyNew", "GreyExpBg", "GreyNewBg", "GreyDisplay", "GreyPersonal", "GreyTerminal", "GreyMoreOpts"]
+        try IniWrite("0", ConfigFile, "DesktopMenu", key)
+
+HideAllKilroyGuis()
+try FileDelete(KilroyFlagFile)
+try FileAppend("1", KilroyOffFile)
+
+
     SoundBeep(1000, 120)
     SoundBeep(1500, 150)
 }
@@ -464,7 +598,7 @@ KeepPanicButtonAccessible() {
 }
 
 ; ==============================================================================
-; PART 5 / 20: DRIVE Z:\ GUARD & WINDOWS HOSTS FILE BLOCKER
+; PART 5 / 20: DRIVE \\vmware-host\Shared Folders\VMControl\ GUARD & WINDOWS HOSTS FILE BLOCKER
 ; ==============================================================================
 GuardDriveZ() {
     global DriveZAlertOn, TempUnlockedUntil
@@ -477,12 +611,12 @@ GuardDriveZ() {
     if (DriveZAlertOn != 1 || A_TickCount < TempUnlockedUntil)
         return
 
-    ; 1. Block if user navigates to Z:\ or \\VBOXSVR inside any File Explorer window
+    ; 1. Block if user navigates to \\vmware-host\Shared Folders\VMControl\ or \\vmware-host\Shared inside any File Explorer window
     try {
         for win in ComObject("Shell.Application").Windows {
             url := ""
             try url := StrLower(win.LocationURL)
-            if (InStr(url, "file:///z:") || InStr(url, "vboxsvr")) {
+            if (InStr(url, "file://vmware-host/shared") || InStr(url, "vmware-host")) {
                 try {
                     win.GoBack()
                 } catch {
@@ -494,7 +628,7 @@ GuardDriveZ() {
         }
     }
 
-    ; 2. Block if user types Z:\ into File Explorer address bar or Win+R Run box
+    ; 2. Block if user types \\vmware-host\Shared Folders\VMControl\ into File Explorer address bar or Win+R Run box
     try {
         hwnd := WinActive("A")
         if (!hwnd)
@@ -503,7 +637,7 @@ GuardDriveZ() {
         winClass := WinGetClass("ahk_id " hwnd)
         if (winClass = "CabinetWClass") {
             winTitle := WinGetTitle("ahk_id " hwnd)
-            if RegExMatch(winTitle, "i)(^|\b|\()Z:\\|\\\\VBOXSVR") {
+            if RegExMatch(winTitle, "i)(^|\b|\()\\vmware-host\Shared Folders\VMControl\\|\\\\vmware-host\Shared") {
                 Send("!{Left}")
                 ShowCustomDriveZAlert()
             }
@@ -524,8 +658,8 @@ ShowCustomDriveZAlert() {
         SoundPlay("*16")
         MsgBox(DriveZMsg, DriveZTitle, "Iconx 0x40000")
     } else if (DriveZMode = 2) {
-        if CheckPassword("Access Drive Z:\") {
-            Run("explorer.exe Z:\")
+        if CheckPassword("Access Drive \\vmware-host\Shared Folders\VMControl\") {
+            Run("explorer.exe \\vmware-host\Shared Folders\VMControl\")
         }
     }
 }
@@ -591,8 +725,8 @@ CheckBrowserCommands() {
     if FileExist(SharedDir "\command.txt") {
         watchFile := SharedDir "\command.txt"
         configDir := SharedDir
-    } else if FileExist("Z:\command.txt") {
-        watchFile := "Z:\command.txt"
+    } else if FileExist("\\vmware-host\Shared Folders\VMControl\command.txt") {
+        watchFile := "\\vmware-host\Shared Folders\VMControl\command.txt"
         configDir := "Z:"
     } else {
         drives := ["Z","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y"]
@@ -2045,7 +2179,7 @@ PollPrankIni() {
 }
 
 EmergencyStopAll(*) {
-    global PrankFile
+    global PrankFile, KilroyOffFile, KilroyFlagFile
     global ScreenCrackOn, DvdBounceOn, ScreenFlickerOn, CurtainFlipOn
     global GravityMouseOn, MagneticStartOn, CursorTrailOn, RandomClicksOn
     global AutoGaslightOn, StickyCapsOn, PhantomBSOn, TypewriterOn
@@ -2070,11 +2204,17 @@ EmergencyStopAll(*) {
         ] {
             IniWrite("0", PrankFile, "Chaos", key)
         }
+        try FileDelete(KilroyFlagFile)
+        if !FileExist(KilroyOffFile)
+            FileAppend("1", KilroyOffFile)
     }
 }
 
 CleanupAllVisuals() {
     global FlickerGui, CurtainGui, CurtainH
+    global NekoActive, NekoGui, DestroyGuis, TermiteList
+    global DogActive, DogGui, GooseActive, GooseGui
+
     CloseFakeScreen()
     DestroyCrackOverlay()
     ClearCursorTrails()
@@ -2087,6 +2227,28 @@ CleanupAllVisuals() {
         CurtainGui := ""
         CurtainH := 0
     }
+    StopAllIdiotPopups()
+    NekoActive := false
+    SetTimer(UpdateNekoCat, 0)
+    try NekoGui.Hide()
+    SetTimer(UpdateTermites, 0)
+    for T in TermiteList
+        try T.gui.Destroy()
+    TermiteList := []
+    for G in DestroyGuis
+        try G.Destroy()
+    DestroyGuis := []
+    DogActive := false
+    SetTimer(UpdateBadDog, 0)
+    try DogGui.Hide()
+    HideBarkBubble()
+    ClearAllDogProps()
+    GooseActive := false
+    SetTimer(UpdateGoose, 0)
+    try GooseGui.Hide()
+    HideHonkBubble()
+    ClearGooseMess()
+    FG_ResetAll()
 }
 
 ; --- Realistic Windows 11 Update & BSOD Screens ---
@@ -2436,14 +2598,30 @@ RandomClicksLoop() {
 
 ; --- Keyboard & Typing Pranks ---
 #HotIf (!IsInputLocked && AutoGaslightOn)
-:*:the ::teh
-:*:you ::yuo
-:*:and ::adn
-:*:what ::waht
-:*:windows::windwos
-:*:password::********
-:*:hello::helo
-:*:please::plase
+:*:the :: {
+    SendText("teh ")
+}
+:*:you :: {
+    SendText("yuo ")
+}
+:*:and :: {
+    SendText("adn ")
+}
+:*:what :: {
+    SendText("waht ")
+}
+:*:windows:: {
+    SendText("windwos")
+}
+:*:password:: {
+    SendText("********")
+}
+:*:hello:: {
+    SendText("helo")
+}
+:*:please:: {
+    SendText("plase")
+}
 #HotIf
 
 StickyCapsLoop() {
@@ -3703,3 +3881,2507 @@ WatchHoneypotFiles() {
         }
     }
 }
+; ==============================================================================
+; PART 21 / 21: MENU SETTING ENFORCER (BUTTONS, TASKBAR, ICONS & RIGHT-CLICK)
+; ==============================================================================
+EnforceMenuAndWindowRules() {
+    global ConfigFile, DisableClose, DisableMax, DisableMin, DisableSysMenu, DisableAppRightClick, HideDesktopIcons, HideTaskbar, TargetExe
+    global GreyView, GreySort, GreyRefresh, GreyNew, GreyExpBg, GreyNewBg, GreyDisplay, GreyPersonal, GreyTerminal, GreyMoreOpts
+
+    if !FileExist(ConfigFile)
+        return
+
+    try {
+        DisableClose := Integer(IniRead(ConfigFile, "Restrictions", "DisableClose", 0))
+        DisableMax := Integer(IniRead(ConfigFile, "Restrictions", "DisableMax", 0))
+        DisableMin := Integer(IniRead(ConfigFile, "Restrictions", "DisableMin", 0))
+        DisableSysMenu := Integer(IniRead(ConfigFile, "Restrictions", "DisableSysMenu", 0))
+        DisableAppRightClick := Integer(IniRead(ConfigFile, "Restrictions", "DisableAppRightClick", 0))
+        HideDesktopIcons := Integer(IniRead(ConfigFile, "Restrictions", "HideDesktopIcons", 0))
+        HideTaskbar := Integer(IniRead(ConfigFile, "Restrictions", "HideTaskbar", 0))
+        TargetExe := IniRead(ConfigFile, "Restrictions", "TargetExe", "")
+
+        GreyView := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyView", 0))
+        GreySort := Integer(IniRead(ConfigFile, "DesktopMenu", "GreySort", 0))
+        GreyRefresh := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyRefresh", 0))
+        GreyNew := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyNew", 0))
+        GreyExpBg := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyExpBg", 0))
+        GreyNewBg := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyNewBg", 0))
+        GreyDisplay := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyDisplay", 0))
+        GreyPersonal := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyPersonal", 0))
+        GreyTerminal := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyTerminal", 0))
+        GreyMoreOpts := Integer(IniRead(ConfigFile, "DesktopMenu", "GreyMoreOpts", 0))
+    } catch {
+        return
+    }
+
+    SetDesktopIconsVisibility(!HideDesktopIcons)
+    SetTaskbarVisibility(!HideTaskbar)
+
+    for hwnd in WinGetList() {
+        try {
+            winClass := WinGetClass(hwnd)
+            if (winClass = "Progman" || winClass = "WorkerW" || winClass = "Shell_TrayWnd" || winClass = "Shell_SecondaryTrayWnd" || winClass = "AutoHotkeyGUI")
+                continue
+
+            if (TargetExe != "" && WinGetProcessName(hwnd) != TargetExe)
+                continue
+
+            ApplyWindowLocks(hwnd)
+        }
+    }
+}
+
+SetDesktopIconsVisibility(show) {
+    DetectHiddenWindows(true)
+    hListView := 0
+
+    if (hProgman := WinExist("ahk_class Progman")) {
+        try hListView := ControlGetHwnd("SysListView321", hProgman)
+    }
+    if (!hListView) {
+        for hwnd in WinGetList("ahk_class WorkerW") {
+            try {
+                if (hListView := ControlGetHwnd("SysListView321", hwnd))
+                    break
+            }
+        }
+    }
+
+    if (hListView) {
+        isVisible := DllCall("IsWindowVisible", "Ptr", hListView)
+        if (show && !isVisible)
+            ControlShow(hListView)
+        else if (!show && isVisible)
+            ControlHide(hListView)
+    }
+}
+
+SetTaskbarVisibility(show) {
+    DetectHiddenWindows(true)
+    for cls in ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
+        for hwnd in WinGetList("ahk_class " cls) {
+            isVisible := DllCall("IsWindowVisible", "Ptr", hwnd)
+            if (show && !isVisible)
+                WinShow(hwnd)
+            else if (!show && isVisible)
+                WinHide(hwnd)
+        }
+    }
+}
+
+ApplyWindowLocks(hwnd) {
+    global DisableClose, DisableMax, DisableMin, DisableSysMenu
+
+    WS_MAXIMIZEBOX := 0x00010000
+    WS_MINIMIZEBOX := 0x00020000
+    SWP_NOSIZE := 0x0001, SWP_NOMOVE := 0x0002, SWP_NOZORDER := 0x0004, SWP_FRAMECHANGED := 0x0020
+    SC_CLOSE := 0xF060, SC_MAXIMIZE := 0xF030, SC_MINIMIZE := 0xF020
+    MF_BYCOMMAND := 0x00000000, MF_BYPOSITION := 0x00000400, MF_ENABLED := 0x00000000, MF_GRAYED := 0x00000001
+
+    currentStyle := WinGetStyle(hwnd)
+    newStyle := currentStyle
+
+    if (DisableMax)
+        newStyle &= ~WS_MAXIMIZEBOX
+    else
+        newStyle |= WS_MAXIMIZEBOX
+
+    if (DisableMin)
+        newStyle &= ~WS_MINIMIZEBOX
+    else
+        newStyle |= WS_MINIMIZEBOX
+
+    if (newStyle != currentStyle) {
+        WinSetStyle(newStyle, hwnd)
+        DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 0, "Int", 0, "Int", 0, "Int", 0, "Int", 0,
+            "UInt", SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED)
+    }
+
+    if (DisableMin && WinGetMinMax(hwnd) = -1)
+        WinRestore(hwnd)
+
+    hMenu := DllCall("GetSystemMenu", "Ptr", hwnd, "Int", false, "Ptr")
+    if !hMenu
+        return
+
+    if (!DisableSysMenu) {
+        DllCall("GetSystemMenu", "Ptr", hwnd, "Int", true, "Ptr")
+        hMenu := DllCall("GetSystemMenu", "Ptr", hwnd, "Int", false, "Ptr")
+    }
+
+    DllCall("EnableMenuItem", "Ptr", hMenu, "UInt", SC_CLOSE, "UInt", MF_BYCOMMAND | (DisableClose ? MF_GRAYED : MF_ENABLED))
+    DllCall("EnableMenuItem", "Ptr", hMenu, "UInt", SC_MAXIMIZE, "UInt", MF_BYCOMMAND | (DisableMax ? MF_GRAYED : MF_ENABLED))
+    DllCall("EnableMenuItem", "Ptr", hMenu, "UInt", SC_MINIMIZE, "UInt", MF_BYCOMMAND | (DisableMin ? MF_GRAYED : MF_ENABLED))
+
+    if (DisableSysMenu) {
+        itemCount := DllCall("GetMenuItemCount", "Ptr", hMenu, "Int")
+        Loop itemCount {
+            idx := A_Index - 1
+            id := DllCall("GetMenuItemID", "Ptr", hMenu, "Int", idx, "UInt")
+            if (id != SC_CLOSE && id != SC_MAXIMIZE && id != SC_MINIMIZE)
+                DllCall("EnableMenuItem", "Ptr", hMenu, "UInt", idx, "UInt", MF_BYPOSITION | MF_GRAYED)
+        }
+    }
+
+    DllCall("DrawMenuBar", "Ptr", hwnd)
+}
+IsDesktopOrExplorerUnderMouse() {
+    MouseGetPos(, , &winId)
+    if !winId
+        return false
+    try {
+        cls := WinGetClass(winId)
+        return (cls = "Progman" || cls = "WorkerW" || cls = "CabinetWClass")
+    }
+    return false
+}
+
+AnyDesktopRestrictionActive() {
+    global GreyView, GreySort, GreyRefresh, GreyNew, GreyExpBg, GreyNewBg, GreyDisplay, GreyPersonal, GreyTerminal, GreyMoreOpts
+    return (GreyView || GreySort || GreyRefresh || GreyNew || GreyExpBg || GreyNewBg || GreyDisplay || GreyPersonal || GreyTerminal || GreyMoreOpts)
+}
+
+#HotIf (!IsInputLocked && IsDesktopOrExplorerUnderMouse() && AnyDesktopRestrictionActive())
+RButton:: {
+    ShowCustomDesktopMenu()
+}
+#HotIf
+
+ShowCustomDesktopMenu() {
+    global GreyView, GreySort, GreyRefresh, GreyNew, GreyExpBg, GreyNewBg, GreyDisplay, GreyPersonal, GreyTerminal, GreyMoreOpts
+
+    MainMenu := Menu()
+
+    ViewMenu := Menu()
+    for item in ["Large icons", "Medium icons", "Small icons", "Auto arrange icons", "Align icons to grid", "Show desktop icons"] {
+        ViewMenu.Add(item, (*) => "")
+        if (GreyView)
+            ViewMenu.Disable(item)
+    }
+    MainMenu.Add("View", ViewMenu)
+    if (GreyView)
+        MainMenu.Disable("View")
+
+    SortMenu := Menu()
+    for item in ["Name", "Size", "Item type", "Date modified"] {
+        SortMenu.Add(item, (*) => "")
+        if (GreySort)
+            SortMenu.Disable(item)
+    }
+    MainMenu.Add("Sort by", SortMenu)
+    if (GreySort)
+        MainMenu.Disable("Sort by")
+
+    MainMenu.Add("Refresh", (*) => Send("{F5}"))
+    if (GreyRefresh)
+        MainMenu.Disable("Refresh")
+
+    MainMenu.Add()
+
+    NewMenu := Menu()
+    for item in ["Folder", "Shortcut", "Bitmap image", "Contact", "Rich Text Document", "Text Document", "Compressed (zipped) Folder"] {
+        NewMenu.Add(item, (*) => "")
+        if (GreyNew)
+            NewMenu.Disable(item)
+    }
+    MainMenu.Add("New", NewMenu)
+    if (GreyNew)
+        MainMenu.Disable("New")
+
+    MainMenu.Add()
+
+    MainMenu.Add("Explore Background", (*) => Run("explorer.exe"))
+    if (GreyExpBg)
+        MainMenu.Disable("Explore Background")
+
+    MainMenu.Add("New Background", (*) => Run("ms-settings:personalization-background"))
+    if (GreyNewBg)
+        MainMenu.Disable("New Background")
+
+    MainMenu.Add()
+
+    MainMenu.Add("Display settings", (*) => Run("ms-settings:display"))
+    if (GreyDisplay)
+        MainMenu.Disable("Display settings")
+
+    MainMenu.Add("Personalize", (*) => Run("ms-settings:personalization"))
+    if (GreyPersonal)
+        MainMenu.Disable("Personalize")
+
+    MainMenu.Add()
+
+    MainMenu.Add("Open in Terminal", (*) => Run("wt.exe"))
+    if (GreyTerminal)
+        MainMenu.Disable("Open in Terminal")
+
+    MainMenu.Add("Show more options", (*) => Send("+{F10}"))
+    if (GreyMoreOpts)
+        MainMenu.Disable("Show more options")
+
+    MainMenu.Show()
+}
+
+OnMenuPopupStart(hWinEventHook, event, hwnd, idObject, idChild, idEventThread, dwmsEventTime) {
+    global DisableAppRightClick, TargetExe
+
+    if !DisableAppRightClick || !hwnd
+        return
+
+    if (TargetExe != "") {
+        try {
+            if (WinGetProcessName(hwnd) != TargetExe)
+                return
+        } catch {
+            return
+        }
+    }
+
+    hMenu := SendMessage(0x01E1, 0, 0, hwnd)
+    if (hMenu && hMenu != -1) {
+        GreyOutEntireMenu(hMenu)
+    }
+}
+
+GreyOutEntireMenu(hMenu) {
+    count := DllCall("GetMenuItemCount", "Ptr", hMenu, "Int")
+    if (count <= 0)
+        return
+    Loop count {
+        idx := A_Index - 1
+        DllCall("EnableMenuItem", "Ptr", hMenu, "UInt", idx, "UInt", 0x0401)
+        hSubMenu := DllCall("GetSubMenu", "Ptr", hMenu, "Int", idx, "Ptr")
+        if (hSubMenu)
+            GreyOutEntireMenu(hSubMenu)
+    }
+}
+
+#HotIf (!IsInputLocked && HideTaskbar)
+LWin::return
+RWin::return
+^Esc::return
+#HotIf
+
+#HotIf (!IsInputLocked && IsMenuTargetActive())
+#Down:: {
+    if !DisableMin
+        Send("#{Down}")
+}
+#Up:: {
+    if !DisableMax
+        Send("#{Up}")
+}
+!F4:: {
+    if !DisableClose
+        Send("!{F4}")
+}
+#HotIf
+
+IsMenuTargetActive() {
+    global TargetExe
+    if (TargetExe = "")
+        return true
+    try {
+        return (WinGetProcessName("A") = TargetExe)
+    }
+    return false
+}
+
+; ==============================================================================
+; PART 22 / 22: KILROY PEEKING OVERLAY & LAYERED GDI+ RENDERERS
+; ==============================================================================
+HideAllKilroyGuis() {
+    global KilroyHeadGui, KilroyHandGui, KilroyBubbleGui, kilroyPeekOffset, kilroyBubbleActive
+    kilroyPeekOffset := 0
+    kilroyBubbleActive := false
+    try KilroyHeadGui.Hide()
+    try KilroyHandGui.Hide()
+    try KilroyBubbleGui.Hide()
+}
+
+RebuildKilroyLayers() {
+    global KilroyHeadGui, KilroyHandGui, pKilroyBitmap, kilroyImgW, kilroyImgH, kilroyHandCut
+    if (!pKilroyBitmap)
+        return
+    cutRatio := kilroyHandCut / 100.0
+    Kilroy_RenderCroppedGui(KilroyHeadGui.Hwnd, pKilroyBitmap, kilroyImgW, kilroyImgH, 0.0, 1.0)
+    Kilroy_RenderCroppedGui(KilroyHandGui.Hwnd, pKilroyBitmap, kilroyImgW, kilroyImgH, cutRatio, 1.0)
+}
+
+SyncKilroyFromHost() {
+    global kilroyTargetPeek, kilroyImgW, kilroyImgH, kilroyHandCut, kilroyOrigW, kilroyOrigH
+    global KilroyIniFile, KilroyOffFile, KilroySayFile, KilroyImgPath, pKilroyBitmap
+
+    if FileExist(KilroyOffFile) {
+        HideAllKilroyGuis()
+        return
+    }
+
+    ; Lazy-load kilroy.png if placed in \\vmware-host\Shared Folders\VMControl\Config after startup
+    if (!pKilroyBitmap && FileExist(KilroyImgPath)) {
+        pKilroyBitmap := Kilroy_CreateBitmapFromFile(KilroyImgPath)
+        kilroyOrigW   := Kilroy_GetImageWidth(pKilroyBitmap)
+        kilroyOrigH   := Kilroy_GetImageHeight(pKilroyBitmap)
+        if (kilroyOrigW > 0 && kilroyOrigH > 0) {
+            kilroyImgH := Round(kilroyOrigH * (kilroyImgW / kilroyOrigW))
+            KilroyHeadGui.Show("NA")
+            KilroyHandGui.Show("NA")
+            RebuildKilroyLayers()
+            KilroyHeadGui.Hide()
+            KilroyHandGui.Hide()
+        }
+    }
+
+    if FileExist(KilroyIniFile) {
+        try {
+            newPeek := Integer(IniRead(KilroyIniFile, "Settings", "PeekHeight", 85))
+            newW    := Integer(IniRead(KilroyIniFile, "Settings", "ImgWidth", 200))
+            newCut  := Integer(IniRead(KilroyIniFile, "Settings", "HandCut", 55))
+
+            kilroyTargetPeek := newPeek
+            if (newW != kilroyImgW || newCut != kilroyHandCut) {
+                kilroyImgW    := newW
+                kilroyImgH    := Round(kilroyOrigH * (kilroyImgW / kilroyOrigW))
+                kilroyHandCut := newCut
+                RebuildKilroyLayers()
+            }
+        }
+    }
+
+    if FileExist(KilroySayFile) {
+        try {
+            msg := Trim(FileRead(KilroySayFile, "UTF-8"))
+            FileDelete(KilroySayFile)
+            if (msg = "__HIDE__" || msg = "CLEAR") {
+                kilroyBubbleActive := false
+                KilroyBubbleGui.Hide()
+            } else if (msg != "") {
+                ShowKilroySpeechBubble(msg)
+            }
+        }
+    }
+}
+
+ShowKilroySpeechBubble(text) {
+    global KilroyBubbleGui, kilroyBubbleActive, kilroyBubbleW, kilroyBubbleH
+    Kilroy_DrawSpeechBalloon(KilroyBubbleGui.Hwnd, text, kilroyBubbleW, kilroyBubbleH)
+    kilroyBubbleActive := true
+    KilroyBubbleGui.Show("NA")
+    SetTimer(HideKilroySpeechBubble, -7000)
+}
+
+HideKilroySpeechBubble() {
+    global KilroyBubbleGui, kilroyBubbleActive
+    kilroyBubbleActive := false
+    try KilroyBubbleGui.Hide()
+}
+
+UpdateVMKilroy() {
+    global kilroyPeekOffset, kilroyTargetPeek, kilroyImgW, kilroyImgH, kilroyLastHwnd
+    global kilroyBubbleActive, kilroyBubbleW, kilroyBubbleH, KilroyFlagFile, KilroyOffFile, pKilroyBitmap
+    global KilroyHeadGui, KilroyHandGui, KilroyBubbleGui
+
+    if (!pKilroyBitmap || FileExist(KilroyOffFile)) {
+        HideAllKilroyGuis()
+        return
+    }
+
+    activeHwnd := WinExist("A")
+    if (activeHwnd) {
+        wClass := ""
+        try wClass := WinGetClass(activeHwnd)
+        if (wClass = "Progman" || wClass = "WorkerW" || wClass = "Shell_TrayWnd"
+         || activeHwnd = KilroyHeadGui.Hwnd || activeHwnd = KilroyHandGui.Hwnd || activeHwnd = KilroyBubbleGui.Hwnd)
+            activeHwnd := 0
+    }
+
+    if (!activeHwnd && FileExist(KilroyFlagFile) && kilroyLastHwnd && WinExist(kilroyLastHwnd))
+        activeHwnd := kilroyLastHwnd
+
+    if (activeHwnd) {
+        if (activeHwnd != kilroyLastHwnd) {
+            kilroyPeekOffset := 0
+            kilroyLastHwnd := activeHwnd
+        }
+
+        try WinGetPos(&winX, &winY, &winW, &winH, activeHwnd)
+        catch
+            return
+
+        if (kilroyPeekOffset < kilroyTargetPeek)
+            kilroyPeekOffset += 4
+        else if (kilroyPeekOffset > kilroyTargetPeek)
+            kilroyPeekOffset := kilroyTargetPeek
+
+        kX := winX + (winW // 2) - (kilroyImgW // 2)
+        kY := winY - kilroyPeekOffset
+
+        DllCall("SetWindowPos", "Ptr", KilroyHeadGui.Hwnd, "Ptr", activeHwnd, "Int", kX, "Int", kY, "Int", kilroyImgW, "Int", kilroyImgH, "UInt", 0x0010)
+        KilroyHeadGui.Show("NA")
+
+        if (kilroyPeekOffset >= kilroyTargetPeek - 15) {
+            DllCall("SetWindowPos", "Ptr", KilroyHandGui.Hwnd, "Ptr", -1, "Int", kX, "Int", kY, "Int", kilroyImgW, "Int", kilroyImgH, "UInt", 0x0010)
+            KilroyHandGui.Show("NA")
+        } else {
+            KilroyHandGui.Hide()
+        }
+
+        if (kilroyBubbleActive) {
+            bX := kX + kilroyImgW - 15
+            bY := Max(5, kY - 10)
+            DllCall("SetWindowPos", "Ptr", KilroyBubbleGui.Hwnd, "Ptr", -1, "Int", bX, "Int", bY, "Int", kilroyBubbleW, "Int", kilroyBubbleH, "UInt", 0x0010)
+            KilroyBubbleGui.Show("NA")
+        }
+    } else {
+        KilroyHandGui.Hide()
+        KilroyBubbleGui.Hide()
+        if (kilroyPeekOffset > 0 && kilroyLastHwnd && WinExist(kilroyLastHwnd)) {
+            try WinGetPos(&winX, &winY, &winW, &winH, kilroyLastHwnd)
+            kilroyPeekOffset -= 6
+            kX := winX + (winW // 2) - (kilroyImgW // 2)
+            kY := winY - kilroyPeekOffset
+            DllCall("SetWindowPos", "Ptr", KilroyHeadGui.Hwnd, "Ptr", kilroyLastHwnd, "Int", kX, "Int", kY, "Int", kilroyImgW, "Int", kilroyImgH, "UInt", 0x0010)
+        } else {
+            kilroyPeekOffset := 0
+            kilroyLastHwnd := 0
+            KilroyHeadGui.Hide()
+        }
+    }
+}
+
+Kilroy_DrawSpeechBalloon(hwnd, text, w, h) {
+    hbm := Kilroy_CreateDIBSection(w, h)
+    hdc := DllCall("CreateCompatibleDC", "Ptr", 0, "Ptr")
+    obm := DllCall("SelectObject", "Ptr", hdc, "Ptr", hbm, "Ptr")
+    DllCall("gdiplus\GdipCreateFromHDC", "Ptr", hdc, "Ptr*", &G := 0)
+    DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", G, "Int", 4)
+    DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", G, "Int", 4)
+
+    DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFFFFFFFF, "Ptr*", &pWhite := 0)
+    DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFF111111, "Ptr*", &pBlack := 0)
+    DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFF000000, "Float", 2.5, "Int", 2, "Ptr*", &pPen := 0)
+
+    bx := 16, by := 4, bw := w - 20, bh := h - 8, r := 14, d := r * 2
+    DllCall("gdiplus\GdipCreatePath", "Int", 0, "Ptr*", &path := 0)
+    DllCall("gdiplus\GdipAddPathArc", "Ptr", path, "Float", bx, "Float", by, "Float", d, "Float", d, "Float", 180, "Float", 90)
+    DllCall("gdiplus\GdipAddPathArc", "Ptr", path, "Float", bx+bw-d, "Float", by, "Float", d, "Float", d, "Float", 270, "Float", 90)
+    DllCall("gdiplus\GdipAddPathArc", "Ptr", path, "Float", bx+bw-d, "Float", by+bh-d, "Float", d, "Float", d, "Float", 0, "Float", 90)
+    DllCall("gdiplus\GdipAddPathArc", "Ptr", path, "Float", bx, "Float", by+bh-d, "Float", d, "Float", d, "Float", 90, "Float", 90)
+    DllCall("gdiplus\GdipAddPathLine", "Ptr", path, "Float", bx, "Float", by + (bh * 0.65), "Float", 2, "Float", by + (bh * 0.75))
+    DllCall("gdiplus\GdipAddPathLine", "Ptr", path, "Float", 2, "Float", by + (bh * 0.75), "Float", bx, "Float", by + (bh * 0.42))
+    DllCall("gdiplus\GdipClosePathFigure", "Ptr", path)
+
+    DllCall("gdiplus\GdipFillPath", "Ptr", G, "Ptr", pWhite, "Ptr", path)
+    DllCall("gdiplus\GdipDrawPath", "Ptr", G, "Ptr", pPen, "Ptr", path)
+
+    DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Comic Sans MS", "Ptr", 0, "Ptr*", &hFamily := 0)
+    if (!hFamily)
+        DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI", "Ptr", 0, "Ptr*", &hFamily := 0)
+    DllCall("gdiplus\GdipCreateFont", "Ptr", hFamily, "Float", 11, "Int", 1, "Int", 3, "Ptr*", &hFont := 0)
+    DllCall("gdiplus\GdipCreateStringFormat", "Int", 0, "Int", 0, "Ptr*", &hFormat := 0)
+    DllCall("gdiplus\GdipSetStringFormatAlign", "Ptr", hFormat, "Int", 1)
+    DllCall("gdiplus\GdipSetStringFormatLineAlign", "Ptr", hFormat, "Int", 1)
+
+    rectF := Buffer(16, 0)
+    NumPut("Float", bx + 8, "Float", by + 4, "Float", bw - 16, "Float", bh - 8, rectF)
+    DllCall("gdiplus\GdipDrawString", "Ptr", G, "WStr", text, "Int", -1, "Ptr", hFont, "Ptr", rectF, "Ptr", hFormat, "Ptr", pBlack)
+
+    ptSrc := Buffer(8, 0), ptDst := Buffer(8, 0), size := Buffer(8, 0)
+    NumPut("Int", w, "Int", h, size)
+    DllCall("UpdateLayeredWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", ptDst, "Ptr", size, "Ptr", hdc, "Ptr", ptSrc, "UInt", 0, "UInt*", 0x01FF0000, "UInt", 2)
+
+    DllCall("gdiplus\GdipDeleteStringFormat", "Ptr", hFormat)
+    DllCall("gdiplus\GdipDeleteFont", "Ptr", hFont)
+    DllCall("gdiplus\GdipDeleteFontFamily", "Ptr", hFamily)
+    DllCall("gdiplus\GdipDeletePath", "Ptr", path)
+    DllCall("gdiplus\GdipDeletePen", "Ptr", pPen)
+    DllCall("gdiplus\GdipDeleteBrush", "Ptr", pWhite)
+    DllCall("gdiplus\GdipDeleteBrush", "Ptr", pBlack)
+    DllCall("SelectObject", "Ptr", hdc, "Ptr", obm)
+    DllCall("DeleteObject", "Ptr", hbm)
+    DllCall("DeleteDC", "Ptr", hdc)
+    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", G)
+}
+
+Kilroy_RenderCroppedGui(hwnd, pBitmap, w, h, startRatio, endRatio) {
+    hbm := Kilroy_CreateDIBSection(w, h)
+    hdc := DllCall("CreateCompatibleDC", "Ptr", 0, "Ptr")
+    obm := DllCall("SelectObject", "Ptr", hdc, "Ptr", hbm, "Ptr")
+    DllCall("gdiplus\GdipCreateFromHDC", "Ptr", hdc, "Ptr*", &G := 0)
+    DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", G, "Int", 7)
+    clipY := Round(h * startRatio)
+    clipH := Round(h * (endRatio - startRatio))
+    DllCall("gdiplus\GdipSetClipRectI", "Ptr", G, "Int", 0, "Int", clipY, "Int", w, "Int", clipH, "Int", 0)
+    DllCall("gdiplus\GdipDrawImageRectI", "Ptr", G, "Ptr", pBitmap, "Int", 0, "Int", 0, "Int", w, "Int", h)
+
+    ptSrc := Buffer(8, 0), ptDst := Buffer(8, 0), size := Buffer(8, 0)
+    NumPut("Int", w, "Int", h, size)
+    DllCall("UpdateLayeredWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", ptDst, "Ptr", size, "Ptr", hdc, "Ptr", ptSrc, "UInt", 0, "UInt*", 0x01FF0000, "UInt", 2)
+
+    DllCall("SelectObject", "Ptr", hdc, "Ptr", obm)
+    DllCall("DeleteObject", "Ptr", hbm)
+    DllCall("DeleteDC", "Ptr", hdc)
+    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", G)
+}
+
+Kilroy_CreateBitmapFromFile(sFile) {
+    DllCall("gdiplus\GdipCreateBitmapFromFile", "WStr", sFile, "Ptr*", &pBitmap := 0)
+    return pBitmap
+}
+
+Kilroy_GetImageWidth(pBitmap) {
+    DllCall("gdiplus\GdipGetImageWidth", "Ptr", pBitmap, "UInt*", &w := 0)
+    return w
+}
+
+Kilroy_GetImageHeight(pBitmap) {
+    DllCall("gdiplus\GdipGetImageHeight", "Ptr", pBitmap, "UInt*", &h := 0)
+    return h
+}
+
+Kilroy_CreateDIBSection(w, h) {
+    bi := Buffer(40, 0)
+    NumPut("UInt", 40, "Int", w, "Int", h, "UShort", 1, "UShort", 32, bi)
+    hdc := DllCall("GetDC", "Ptr", 0, "Ptr")
+    hbm := DllCall("CreateDIBSection", "Ptr", hdc, "Ptr", bi, "UInt", 0, "Ptr*", 0, "Ptr", 0, "UInt", 0, "Ptr")
+    DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdc)
+    return hbm
+}
+
+; ==============================================================================
+; PART 23 / 24: IDIOT POPUPS, NEKO CAT & DESKTOP DESTROYER
+; ==============================================================================
+CheckAllChaosHostCmds() {
+    global IdiotCmdFile, RetroCmdFile, BadDogCmdFile, GooseCmdFile
+
+    if (Cmd := ReadAndDeleteChaosCmd(IdiotCmdFile))
+        HandleIdiotCommand(Cmd.Action, Cmd.Val)
+
+    if (Cmd := ReadAndDeleteChaosCmd(RetroCmdFile))
+        HandleRetroCommand(Cmd.Action, Cmd.Val)
+
+    if (Cmd := ReadAndDeleteChaosCmd(BadDogCmdFile))
+        HandleDogCommand(Cmd.Action, Cmd.Val)
+
+    if (Cmd := ReadAndDeleteChaosCmd(GooseCmdFile))
+        HandleGooseCommand(Cmd.Action, Cmd.Val)
+}
+
+ReadAndDeleteChaosCmd(FilePath) {
+    if !FileExist(FilePath)
+        return ""
+    try {
+        Raw := FileRead(FilePath, "UTF-8")
+        FileDelete(FilePath)
+    } catch {
+        return ""
+    }
+    FirstLine := Trim(StrSplit(Raw, "`n", "`r")[1])
+    if !InStr(FirstLine, "=")
+        return ""
+    Parts := StrSplit(FirstLine, "=", , 2)
+    return {Action: Trim(Parts[1]), Val: Trim(Parts[2])}
+}
+
+HandleIdiotCommand(Action, Val) {
+    global AudioOn, IdiotText
+    switch Action {
+        case "IdiotStart":
+            StopAllIdiotPopups()
+            Parts     := StrSplit(Val, "|", , 3)
+            Count     := Integer(Parts[1])
+            AudioOn   := (Parts.Length >= 2 && Parts[2] = "1")
+            IdiotText := (Parts.Length >= 3 && Trim(Parts[3]) != "") ? Trim(Parts[3]) : "you are an idiot"
+            Loop Count
+                SpawnIdiotWindow()
+            StartIdiotTimers()
+        case "IdiotSpawn":
+            Parts     := StrSplit(Val, "|", , 3)
+            Count     := Integer(Parts[1])
+            AudioOn   := (Parts.Length >= 2 && Parts[2] = "1")
+            IdiotText := (Parts.Length >= 3 && Trim(Parts[3]) != "") ? Trim(Parts[3]) : "you are an idiot"
+            Loop Count
+                SpawnIdiotWindow()
+            StartIdiotTimers()
+        case "StopAll":
+            StopAllIdiotPopups()
+    }
+}
+
+HandleRetroCommand(Action, Val) {
+    global NekoActive, NekoPounce, NekoGui, NekoX, NekoY, NekoLbl
+    switch Action {
+        case "IdiotStart", "IdiotSpawn":
+            HandleIdiotCommand(Action, Val)
+        case "NekoActive":
+            NekoActive := (Val = "1")
+            if (NekoActive) {
+                NekoX := 80, NekoY := 80
+                NekoGui.Show("x" NekoX " y" NekoY " NoActivate")
+                SetTimer(UpdateNekoCat, 45)
+            } else {
+                SetTimer(UpdateNekoCat, 0)
+                NekoGui.Hide()
+            }
+        case "NekoPounce":
+            NekoPounce := (Val = "1")
+        case "NekoSprint":
+            SoundBeep(1100, 90), SoundBeep(1350, 110)
+            if (!NekoActive) {
+                NekoActive := true
+                SetTimer(UpdateNekoCat, 45)
+            }
+            MouseGetPos(&MX, &MY)
+            NekoX := Max(10, Min(A_ScreenWidth - 66, MX - 28))
+            NekoY := Max(10, Min(A_ScreenHeight - 66, MY - 28))
+            NekoLbl.Value := "🐾"
+            NekoGui.Show("x" NekoX " y" NekoY " NoActivate")
+        case "Destroy":
+            TriggerDesktopDestroyer(Val)
+        case "KillAll":
+            EmergencyStopAll()
+    }
+}
+
+StartIdiotTimers() {
+    global AudioOn
+    SetTimer(MoveIdiotWindows, 25)
+    SetTimer(FlashIdiotWindows, 180)
+    SetTimer(PlayIdiotJingle, AudioOn ? 220 : 0)
+}
+
+StopAllIdiotPopups() {
+    global WindowsList, JingleStep
+    SetTimer(MoveIdiotWindows, 0)
+    SetTimer(FlashIdiotWindows, 0)
+    SetTimer(PlayIdiotJingle, 0)
+    JingleStep := 0
+    for WinObj in WindowsList {
+        try WinObj.gui.Destroy()
+    }
+    WindowsList := []
+}
+
+SpawnIdiotWindow() {
+    global WindowsList, MaxWindows, IdiotText
+    if (WindowsList.Length >= MaxWindows)
+        return
+
+    W := 280, H := 155
+    StartX := Random(30, Max(40, A_ScreenWidth - W - 30))
+    StartY := Random(30, Max(40, A_ScreenHeight - H - 60))
+    VX := (Random(0, 1) = 0 ? -1 : 1) * Random(8, 13)
+    VY := (Random(0, 1) = 0 ? -1 : 1) * Random(7, 12)
+
+    IGui := Gui("+AlwaysOnTop +ToolWindow", "You are an idiot!")
+    IGui.BackColor := "FFFFFF"
+    IGui.MarginX := 0, IGui.MarginY := 0
+    IGui.SetFont("s15 Bold c000000", "Arial")
+    LblTitle := IGui.Add("Text", "x6 y18 w" (W - 12) " Center BackgroundTrans", IdiotText)
+    IGui.SetFont("s28 Bold c000000", "Segoe UI Symbol")
+    LblFaces := IGui.Add("Text", "x0 y54 w" W " Center BackgroundTrans", "☺   ☺   ☺")
+
+    IGui.OnEvent("Close", (*) => OnIdiotTryClose())
+    IGui.Show("x" StartX " y" StartY " w" W " h" H " NoActivate")
+    WindowsList.Push({gui: IGui, lbl1: LblTitle, lbl2: LblFaces, x: StartX, y: StartY, vx: VX, vy: VY, w: W, h: H})
+}
+
+OnIdiotTryClose() {
+    global AudioOn
+    if (AudioOn) {
+        try {
+            Voice := ComObject("SAPI.SpVoice")
+            Voice.Speak("You are an idiot! Ha ha ha ha ha!", 1)
+        }
+    }
+    SpawnIdiotWindow()
+    SpawnIdiotWindow()
+    return 1
+}
+
+MoveIdiotWindows() {
+    global WindowsList
+    if (WindowsList.Length = 0)
+        return
+    MaxX := A_ScreenWidth, MaxY := A_ScreenHeight - 40
+    for WinObj in WindowsList {
+        WinObj.x += WinObj.vx
+        WinObj.y += WinObj.vy
+        if (WinObj.x <= 0)
+            WinObj.x := 0, WinObj.vx := Abs(WinObj.vx)
+        else if (WinObj.x + WinObj.w >= MaxX)
+            WinObj.x := MaxX - WinObj.w, WinObj.vx := -Abs(WinObj.vx)
+
+        if (WinObj.y <= 0)
+            WinObj.y := 0, WinObj.vy := Abs(WinObj.vy)
+        else if (WinObj.y + WinObj.h >= MaxY)
+            WinObj.y := MaxY - WinObj.h, WinObj.vy := -Abs(WinObj.vy)
+
+        try WinMove(WinObj.x, WinObj.y, , , "ahk_id " WinObj.gui.Hwnd)
+    }
+}
+
+FlashIdiotWindows() {
+    global WindowsList, FlashState
+    if (WindowsList.Length = 0)
+        return
+    FlashState := !FlashState
+    BgCol  := FlashState ? "000000" : "FFFFFF"
+    TxtOpt := FlashState ? "cFFFFFF" : "c000000"
+    for WinObj in WindowsList {
+        try {
+            WinObj.gui.BackColor := BgCol
+            WinObj.lbl1.SetFont(TxtOpt)
+            WinObj.lbl2.SetFont(TxtOpt)
+        }
+    }
+}
+
+PlayIdiotJingle() {
+    global JingleStep, WindowsList
+    if (WindowsList.Length = 0)
+        return
+    Notes := [523, 587, 659, 523, 659, 0, 659, 587, 523, 494, 523, 0, 587, 523, 494, 440, 392, 0]
+    JingleStep := Mod(JingleStep, Notes.Length) + 1
+    if (Notes[JingleStep] > 0)
+        SoundBeep(Notes[JingleStep], 130)
+}
+
+UpdateNekoCat() {
+    global NekoActive, NekoGui, NekoLbl, NekoX, NekoY, LastMX, LastMY, IdleTicks, NekoStep, NekoPounce
+    if (!NekoActive)
+        return
+
+    NekoStep++
+    MouseGetPos(&MX, &MY)
+
+    if (MX = LastMX && MY = LastMY)
+        IdleTicks++
+    else {
+        IdleTicks := 0
+        LastMX := MX, LastMY := MY
+    }
+
+    DX := (MX - 28) - NekoX
+    DY := (MY - 28) - NekoY
+    Dist := Sqrt(DX * DX + DY * DY)
+
+    if (Dist < 26) {
+        if (IdleTicks > 40) {
+            NekoLbl.Value := "💤"
+        } else {
+            NekoLbl.Value := "🐾"
+            if (NekoPounce && Mod(NekoStep, 12) = 0) {
+                SoundBeep(950, 50)
+                BatX := Max(20, Min(A_ScreenWidth - 20, MX + Random(-120, 120)))
+                BatY := Max(20, Min(A_ScreenHeight - 50, MY + Random(-120, 120)))
+                DllCall("SetCursorPos", "Int", BatX, "Int", BatY)
+            }
+        }
+        NekoGui.Show("x" NekoX " y" NekoY " NoActivate")
+        return
+    }
+
+    NekoLbl.Value := "🐱"
+    Speed := 14
+    NekoX += Round((DX / Dist) * Speed)
+    NekoY += Round((DY / Dist) * Speed)
+    HopY  := NekoY - Abs(Round(Sin(NekoStep * 0.8) * 5))
+    NekoGui.Show("x" NekoX " y" HopY " NoActivate")
+}
+
+TriggerDesktopDestroyer(Tool) {
+    global TermiteList
+    switch Tool {
+        case "termites":
+            Loop 5 {
+                TX := Random(100, A_ScreenWidth - 100)
+                TY := Random(100, A_ScreenHeight - 100)
+                TGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+                TGui.BackColor := "78350F"
+                TGui.SetFont("s16", "Segoe UI Emoji")
+                TGui.Add("Text", "w32 h32 Center BackgroundTrans", "🐜")
+                TGui.Show("x" TX " y" TY " w32 h32 NoActivate")
+                hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 32, "Int", 32, "Int", 16, "Int", 16, "Ptr")
+                DllCall("SetWindowRgn", "Ptr", TGui.Hwnd, "Ptr", hRgn, "Int", 1)
+                TermiteList.Push({gui: TGui, x: TX, y: TY, vx: Random(-6, 6), vy: Random(-6, 6)})
+            }
+            SetTimer(UpdateTermites, 80)
+
+        case "hammer":
+            Loop 4 {
+                SoundBeep(180, 70)
+                SpawnDestroyMark("💥", Random(60, A_ScreenWidth - 120), Random(60, A_ScreenHeight - 120), "94A3B8", 54)
+                Sleep(90)
+            }
+
+        case "flame":
+            StartX := Random(100, A_ScreenWidth - 350)
+            StartY := Random(120, A_ScreenHeight - 180)
+            Loop 6 {
+                SoundBeep(Random(120, 260), 45)
+                SpawnDestroyMark("🔥", StartX + (A_Index * 42), StartY + Random(-15, 15), "1C1917", 52)
+                Sleep(50)
+            }
+
+        case "chainsaw":
+            StartX := Random(120, A_ScreenWidth - 200)
+            StartY := 80
+            Loop 7 {
+                SoundBeep(Random(220, 340), 40)
+                SpawnDestroyMark("🪚", StartX + Random(-12, 12), StartY + (A_Index * 55), "292524", 46)
+                Sleep(45)
+            }
+    }
+}
+
+UpdateTermites() {
+    global TermiteList
+    if (TermiteList.Length = 0) {
+        SetTimer(UpdateTermites, 0)
+        return
+    }
+    for T in TermiteList {
+        if (Random(1, 6) = 1)
+            T.vx := Random(-7, 7), T.vy := Random(-7, 7)
+        T.x := Max(10, Min(A_ScreenWidth - 40, T.x + T.vx))
+        T.y := Max(10, Min(A_ScreenHeight - 70, T.y + T.vy))
+        try T.gui.Show("x" T.x " y" T.y " NoActivate")
+        if (Random(1, 4) = 1)
+            SpawnDestroyMark("🕳️", T.x, T.y, "18181B", 26)
+    }
+}
+
+SpawnDestroyMark(EmojiChar, X, Y, BgHex, SizePx) {
+    global DestroyGuis
+    if (DestroyGuis.Length >= 65) {
+        Old := DestroyGuis.RemoveAt(1)
+        try Old.Destroy()
+    }
+    DGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    DGui.BackColor := BgHex
+    DGui.MarginX := 0, DGui.MarginY := 0
+    DGui.SetFont("s" Round(SizePx * 0.52), "Segoe UI Emoji")
+    DGui.Add("Text", "w" SizePx " h" SizePx " Center BackgroundTrans", EmojiChar)
+    DGui.Show("x" X " y" Y " w" SizePx " h" SizePx " NoActivate")
+    hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", SizePx, "Int", SizePx, "Int", SizePx, "Int", SizePx, "Ptr")
+    DllCall("SetWindowRgn", "Ptr", DGui.Hwnd, "Ptr", hRgn, "Int", 1)
+    DestroyGuis.Push(DGui)
+}
+; ==============================================================================
+; PART 24 / 24: BAD DOG! & DESKTOP GOOSE MODULES
+; ==============================================================================
+#HotIf (!IsInputLocked && DogActive)
+~*LButton:: {
+    global DogActive, DogTargetX, DogTargetY
+    if (!DogActive)
+        return
+    MouseGetPos(&MX, &MY, &WinHwnd)
+    try WinClass := WinGetClass("ahk_id " WinHwnd)
+    catch
+        return
+
+    if (WinClass ~= "i)^(Progman|WorkerW|CabinetWClass)$") {
+        DogTargetX := Max(20, Min(A_ScreenWidth - 80, MX - 20))
+        DogTargetY := Max(20, Min(A_ScreenHeight - 80, MY - 20))
+        SetTimer(() => TugNearestFile(MX, MY), -180)
+    }
+}
+#HotIf
+
+HandleDogCommand(Action, Val) {
+    global DogActive, DogGui, DogX, DogY, Discipline
+    switch Action {
+        case "SetActive":
+            DogActive := (Val = "1")
+            if (DogActive) {
+                DogX := A_ScreenWidth // 2
+                DogY := A_ScreenHeight // 2
+                DogGui.Show("x" DogX " y" DogY " NoActivate")
+                ShowBarkBubble("WOOF! 🐕")
+                SetTimer(UpdateBadDog, 45)
+            } else {
+                SetTimer(UpdateBadDog, 0)
+                DogGui.Hide()
+            }
+        case "Discipline":
+            Discipline := Val
+        case "Action":
+            if (!DogActive) {
+                DogActive := true
+                DogGui.Show("x" DogX " y" DogY " NoActivate")
+                SetTimer(UpdateBadDog, 45)
+            }
+            TriggerSpecificMischief(Val)
+        case "ClearProps":
+            ClearAllDogProps()
+    }
+}
+
+UpdateBadDog() {
+    global DogActive, DogGui
+    global DogX, DogY, DogTargetX, DogTargetY, DogStepTick, DogBusyTimer
+    global PoopSpots, PoopTrackSteps
+
+    if (!DogActive)
+        return
+
+    if (DogBusyTimer > 0) {
+        DogBusyTimer--
+        Bob := Mod(DogBusyTimer, 2) = 0 ? -5 : 5
+        DogGui.Show("x" (DogX + Bob) " y" DogY " NoActivate")
+        return
+    }
+
+    DogStepTick++
+    DX := DogTargetX - DogX
+    DY := DogTargetY - DogY
+    Dist := Sqrt(DX * DX + DY * DY)
+
+    for Spot in PoopSpots {
+        if (Sqrt((DogX - Spot.x) ** 2 + (DogY - Spot.y) ** 2) < 34) {
+            PoopTrackSteps := 14
+            break
+        }
+    }
+
+    if (PoopTrackSteps > 0 && Mod(DogStepTick, 3) = 0) {
+        PoopTrackSteps--
+        SpawnDogProp("🐾", DogX + 14, DogY + 36, "78350F", 34)
+    }
+
+    if (Dist < 18) {
+        Choices := ["chewwires", "poop", "pee", "tugfile", "tugwin", "dig", "bark"]
+        TriggerSpecificMischief(Choices[Random(1, Choices.Length)])
+        DogTargetX := Random(70, A_ScreenWidth - 130)
+        DogTargetY := Random(70, A_ScreenHeight - 130)
+        return
+    }
+
+    Speed := 12
+    DogX += Round((DX / Dist) * Speed)
+    DogY += Round((DY / Dist) * Speed)
+    HopY := DogY - Abs(Round(Sin(DogStepTick * 0.75) * 8))
+
+    DogGui.Show("x" DogX " y" HopY " NoActivate")
+}
+
+TriggerSpecificMischief(Mode) {
+    global DogX, DogY, DogBusyTimer, PoopSpots, PoopTrackSteps
+
+    switch Mode {
+        case "chewwires":
+            DogX := A_ScreenWidth - 28
+            DogY := Random(120, A_ScreenHeight - 180)
+            DogBusyTimer := 24
+            ShowBarkBubble("*CHOMP* ⚡🔌")
+            FlashScreenWiringGlitch()
+            MaybeOwnerYells()
+
+        case "poop":
+            DogBusyTimer := 18
+            SoundBeep(260, 120)
+            PX := DogX + 12, PY := DogY + 34
+            SpawnDogProp("💩", PX, PY, "5C2D0C", 42)
+            PoopSpots.Push({x: PX, y: PY})
+            PoopTrackSteps := 12
+            MaybeOwnerYells()
+
+        case "pee":
+            DogBusyTimer := 20
+            SoundBeep(780, 50), SoundBeep(650, 50), SoundBeep(520, 50)
+            SpawnDogProp("💦", DogX + 28, DogY + 34, "FACC15", 46)
+            MaybeOwnerYells()
+
+        case "tugfile":
+            DogBusyTimer := 16
+            ShowBarkBubble("GRRR! MY FILE! 🦴")
+            TugNearestFile(DogX, DogY)
+            MaybeOwnerYells()
+
+        case "tugwin":
+            Hwnd := WinActive("A")
+            if (Hwnd && IsDogDraggableWindow(Hwnd)) {
+                DogBusyTimer := 16
+                ShowBarkBubble("WOOF! *TUG* 🐕")
+                try {
+                    WinGetPos(&WX, &WY, &WW, &WH, "ahk_id " Hwnd)
+                    NewX := Max(10, Min(A_ScreenWidth - WW - 10, WX + Random(-65, 65)))
+                    NewY := Max(10, Min(A_ScreenHeight - WH - 40, WY + Random(-45, 45)))
+                    WinMove(NewX, NewY, , , "ahk_id " Hwnd)
+                }
+                MaybeOwnerYells()
+            }
+
+        case "dig":
+            DogBusyTimer := 18
+            SoundBeep(480, 60)
+            SpawnDogProp("🕳️", DogX + 8, DogY + 32, "292524", 44)
+            SpawnDogProp("🦴", DogX + 22, DogY + 26, "E7E5E4", 36)
+            MaybeOwnerYells()
+
+        case "bark":
+            DogBusyTimer := 12
+            ShowBarkBubble("WOOF! WOOF! 🐕")
+
+        case "yell":
+            OwnerYellsBadDog()
+    }
+}
+
+FlashScreenWiringGlitch() {
+    GlitchColors := ["00FFFF", "FF00FF", "FFFF00", "000000", "FFFFFF", "FF0000"]
+    G := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    G.Show("x0 y0 w" A_ScreenWidth " h" A_ScreenHeight " NoActivate")
+    WinSetTransparent(135, G)
+    Loop 7 {
+        G.BackColor := GlitchColors[Random(1, GlitchColors.Length)]
+        SoundBeep(Random(180, 950), 45)
+        Sleep(55)
+    }
+    try G.Destroy()
+}
+
+MaybeOwnerYells() {
+    global Discipline
+    Chance := (Discipline = "Strict") ? 70 : (Discipline = "Lenient" ? 15 : 35)
+    if (Random(1, 100) <= Chance)
+        SetTimer(OwnerYellsBadDog, -750)
+}
+
+OwnerYellsBadDog() {
+    global DogTargetX, DogTargetY
+    try {
+        Voice := ComObject("SAPI.SpVoice")
+        Voice.Speak("Bad dog!", 1)
+    }
+    ShowBarkBubble("🗣️ BAD DOG!! *whimper*")
+    SoundBeep(420, 80), SoundBeep(310, 140)
+    DogTargetX := Random(60, A_ScreenWidth - 120)
+    DogTargetY := Random(60, A_ScreenHeight - 120)
+}
+
+ShowBarkBubble(TextMsg) {
+    global BarkGui, DogX, DogY
+    SoundBeep(720, 75), SoundBeep(590, 95)
+    HideBarkBubble()
+    BGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    BGui.BackColor := "FEF08A"
+    BGui.SetFont("s9 Bold c18181B", "Segoe UI")
+    BGui.Add("Text", "x8 y5 w150 Center BackgroundTrans", TextMsg)
+    BX := Max(5, Min(A_ScreenWidth - 175, DogX - 50))
+    BY := Max(5, DogY - 34)
+    BGui.Show("x" BX " y" BY " w166 h28 NoActivate")
+    hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 166, "Int", 28, "Int", 12, "Int", 12, "Ptr")
+    DllCall("SetWindowRgn", "Ptr", BGui.Hwnd, "Ptr", hRgn, "Int", 1)
+    BarkGui := BGui
+    SetTimer(HideBarkBubble, -1800)
+}
+
+HideBarkBubble() {
+    global BarkGui
+    if IsObject(BarkGui) {
+        try BarkGui.Destroy()
+        BarkGui := ""
+    }
+}
+
+TugNearestFile(RefX, RefY) {
+    try {
+        DesktopHwnd := ControlGetHwnd("SysListView321", "ahk_class Progman")
+        if !DesktopHwnd
+            DesktopHwnd := ControlGetHwnd("SysListView321", "ahk_class WorkerW")
+        if !DesktopHwnd
+            return
+
+        Count := SendMessage(0x1004, 0, 0, , "ahk_id " DesktopHwnd)
+        if (Count <= 0)
+            return
+
+        Idx  := Random(0, Count - 1)
+        NewX := Max(30, Min(A_ScreenWidth - 110, RefX + Random(-160, 160)))
+        NewY := Max(30, Min(A_ScreenHeight - 110, RefY + Random(-140, 140)))
+        PostMessage(0x100F, Idx, (NewY << 16) | (NewX & 0xFFFF), , "ahk_id " DesktopHwnd)
+    }
+}
+
+SpawnDogProp(EmojiChar, X, Y, BgHex, SizePx) {
+    global PropGuis
+    if (PropGuis.Length >= 55) {
+        OldGui := PropGuis.RemoveAt(1)
+        try OldGui.Destroy()
+    }
+    PGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    PGui.BackColor := BgHex
+    PGui.MarginX := 0, PGui.MarginY := 0
+    PGui.SetFont("s" Round(SizePx * 0.52), "Segoe UI Emoji")
+    PGui.Add("Text", "w" SizePx " h" SizePx " Center BackgroundTrans", EmojiChar)
+    PGui.Show("x" X " y" Y " w" SizePx " h" SizePx " NoActivate")
+    hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", SizePx, "Int", SizePx, "Int", SizePx, "Int", SizePx, "Ptr")
+    DllCall("SetWindowRgn", "Ptr", PGui.Hwnd, "Ptr", hRgn, "Int", 1)
+    PropGuis.Push(PGui)
+}
+
+ClearAllDogProps() {
+    global PropGuis, PoopSpots, PoopTrackSteps
+    for PGui in PropGuis {
+        try PGui.Destroy()
+    }
+    PropGuis := []
+    PoopSpots := []
+    PoopTrackSteps := 0
+}
+
+IsDogDraggableWindow(Hwnd) {
+    try {
+        WinClass := WinGetClass("ahk_id " Hwnd)
+        if (WinClass ~= "i)^(Progman|WorkerW|Shell_TrayWnd|Shell_SecondaryTrayWnd)$")
+            return false
+        if (WinGetMinMax("ahk_id " Hwnd) != 0)
+            return false
+        return true
+    }
+    return false
+}
+; ==============================================================================
+; DESKTOP GOOSE MODULE
+; ==============================================================================
+HandleGooseCommand(Action, Val) {
+    global GooseActive, GooseGui, GooseX, GooseY, GooseMode
+    switch Action {
+        case "SetActive":
+            GooseActive := (Val = "1")
+            if (GooseActive) {
+                GooseX := 40
+                GooseY := A_ScreenHeight // 2
+                GooseMode := "chase"
+                GooseGui.Show("x" GooseX " y" GooseY " NoActivate")
+                ShowHonkBubble("HONK! 🦢", false)
+                SetTimer(UpdateGoose, 35)
+            } else {
+                SetTimer(UpdateGoose, 0)
+                HideHonkBubble()
+                GooseGui.Hide()
+            }
+        case "Say":
+            if (!GooseActive) {
+                GooseActive := true
+                GooseGui.Show("x" GooseX " y" GooseY " NoActivate")
+                SetTimer(UpdateGoose, 35)
+            }
+            Parts := StrSplit(Val, "|", , 2)
+            DoSpeak := (Parts.Length = 2 && Trim(Parts[1]) = "1")
+            MsgTxt  := (Parts.Length = 2) ? Trim(Parts[2]) : Trim(Val)
+            if (MsgTxt != "")
+                ShowHonkBubble(MsgTxt, DoSpeak)
+        case "Action":
+            if (!GooseActive) {
+                GooseActive := true
+                GooseGui.Show("x" GooseX " y" GooseY " NoActivate")
+                SetTimer(UpdateGoose, 35)
+            }
+            if (Val = "steal") {
+                MouseGetPos(&MX, &MY)
+                GooseX := Max(10, Min(A_ScreenWidth - 70, MX - 20))
+                GooseY := Max(10, Min(A_ScreenHeight - 70, MY - 20))
+                StartCursorDrag()
+            } else if (Val = "chase") {
+                GooseMode := "chase"
+                ShowHonkBubble("HONK! COMING FOR YOUR MOUSE!", false)
+            } else if (Val = "note") {
+                SpawnGooseNote()
+            } else if (Val = "honk") {
+                ShowHonkBubble("HONK!! HONK!! 🦢", false)
+            }
+        case "ClearAll":
+            ClearGooseMess()
+            FG_ResetAll()
+    }
+}
+
+UpdateGoose() {
+    global GooseActive, GooseGui
+    global GooseX, GooseY, GooseTargetX, GooseTargetY, GooseMode, DragTicks, GooseTick
+
+    if (!GooseActive)
+        return
+
+    GooseTick++
+    MouseGetPos(&MX, &MY)
+
+    if (Mod(GooseTick, 7) = 0)
+        SpawnFootprint(GooseX + 20, GooseY + 46)
+
+    if (GooseMode = "dragging_cursor") {
+        DragTicks--
+        DX := GooseTargetX - GooseX
+        DY := GooseTargetY - GooseY
+        Dist := Sqrt(DX * DX + DY * DY)
+
+        if (DragTicks <= 0 || Dist < 20) {
+            GooseMode := "wander"
+            GooseTargetX := Random(100, A_ScreenWidth - 150)
+            GooseTargetY := Random(100, A_ScreenHeight - 150)
+            return
+        }
+
+        Speed := 14
+        GooseX += Round((DX / Dist) * Speed)
+        GooseY += Round((DY / Dist) * Speed)
+        WaddleY := GooseY - Abs(Round(Sin(GooseTick * 0.9) * 6))
+
+        GooseGui.Show("x" GooseX " y" WaddleY " NoActivate")
+        MoveSpeechBubble(GooseX, WaddleY)
+        DllCall("SetCursorPos", "Int", GooseX + 48, "Int", WaddleY + 24)
+        return
+    }
+
+    if (GooseMode = "chase") {
+        GooseTargetX := MX - 40
+        GooseTargetY := MY - 20
+        Speed := 15
+    } else {
+        Speed := 9
+    }
+
+    DX := GooseTargetX - GooseX
+    DY := GooseTargetY - GooseY
+    Dist := Sqrt(DX * DX + DY * DY)
+
+    if (GooseMode = "chase" && Dist < 32) {
+        StartCursorDrag()
+        return
+    }
+
+    if (Dist < 22) {
+        Roll := Random(1, 100)
+        if (Roll <= 55) {
+            GooseMode := "chase"
+            ShowHonkBubble("HONK! 🦢", false)
+        } else if (Roll <= 75) {
+            SpawnGooseNote()
+            GooseTargetX := Random(100, A_ScreenWidth - 150)
+            GooseTargetY := Random(100, A_ScreenHeight - 150)
+        } else {
+            GooseTargetX := Random(100, A_ScreenWidth - 150)
+            GooseTargetY := Random(100, A_ScreenHeight - 150)
+        }
+        return
+    }
+
+    GooseX += Round((DX / Dist) * Speed)
+    GooseY += Round((DY / Dist) * Speed)
+    WaddleY := GooseY - Abs(Round(Sin(GooseTick * 0.8) * 6))
+
+    GooseGui.Show("x" GooseX " y" WaddleY " NoActivate")
+    MoveSpeechBubble(GooseX, WaddleY)
+}
+
+MoveSpeechBubble(GX, GY) {
+    global HonkGui, HonkW, HonkH
+    if IsObject(HonkGui) {
+        HX := Max(5, Min(A_ScreenWidth - HonkW - 5, GX - (HonkW // 2) + 32))
+        HY := Max(5, GY - HonkH - 6)
+        try HonkGui.Show("x" HX " y" HY " NoActivate")
+    }
+}
+
+StartCursorDrag() {
+    global GooseMode, DragTicks, GooseTargetX, GooseTargetY
+    GooseMode := "dragging_cursor"
+    DragTicks := 55
+    GooseTargetX := Random(60, A_ScreenWidth - 120)
+    GooseTargetY := Random(60, A_ScreenHeight - 120)
+    ShowHonkBubble("HONK! MY MOUSE NOW! 🖱️", false)
+}
+
+ShowHonkBubble(TextMsg, SpeakAloud := false) {
+    global HonkGui, HonkW, HonkH, GooseX, GooseY
+    SoundBeep(620, 90), SoundBeep(480, 120)
+    HideHonkBubble()
+
+    Rows  := Max(1, Ceil(StrLen(TextMsg) / 38))
+    HonkW := Min(340, Max(190, StrLen(TextMsg) * 8 + 28))
+    HonkH := 14 + (Rows * 18)
+
+    HGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    HGui.BackColor := "FEF08A"
+    HGui.SetFont("s9 Bold c18181B", "Segoe UI")
+    HGui.Add("Text", "x10 y7 w" (HonkW - 20) " r" Rows " Center BackgroundTrans", TextMsg)
+
+    HX := Max(5, Min(A_ScreenWidth - HonkW - 5, GooseX - (HonkW // 2) + 32))
+    HY := Max(5, GooseY - HonkH - 6)
+    HGui.Show("x" HX " y" HY " w" HonkW " h" HonkH " NoActivate")
+    hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", HonkW, "Int", HonkH, "Int", 14, "Int", 14, "Ptr")
+    DllCall("SetWindowRgn", "Ptr", HGui.Hwnd, "Ptr", hRgn, "Int", 1)
+    HonkGui := HGui
+
+    if (SpeakAloud) {
+        try {
+            Voice := ComObject("SAPI.SpVoice")
+            Voice.Speak(TextMsg, 1)
+        }
+    }
+
+    ShowMs := Max(3800, StrLen(TextMsg) * 85)
+    SetTimer(HideHonkBubble, -ShowMs)
+}
+
+HideHonkBubble() {
+    global HonkGui
+    if IsObject(HonkGui) {
+        try HonkGui.Destroy()
+        HonkGui := ""
+    }
+}
+
+SpawnFootprint(X, Y) {
+    global Footprints
+    if (Footprints.Length >= 45) {
+        Old := Footprints.RemoveAt(1)
+        try Old.Destroy()
+    }
+    FGui := Gui("+AlwaysOnTop +ToolWindow -Caption +E0x20")
+    FGui.BackColor := "EA580C"
+    FGui.MarginX := 0, FGui.MarginY := 0
+    FGui.SetFont("s12", "Segoe UI Emoji")
+    FGui.Add("Text", "w22 h22 Center BackgroundTrans", "🐾")
+    FGui.Show("x" X " y" Y " w22 h22 NoActivate")
+    hRgn := DllCall("CreateRoundRectRgn", "Int", 0, "Int", 0, "Int", 22, "Int", 22, "Int", 22, "Int", 22, "Ptr")
+    DllCall("SetWindowRgn", "Ptr", FGui.Hwnd, "Ptr", hRgn, "Int", 1)
+    Footprints.Push(FGui)
+}
+
+SpawnGooseNote() {
+    global NoteGuis, GooseX, GooseY
+    Notes := [
+        "HONK! Peace was never an option.",
+        "I stole your cursor. What are you gonna do about it?",
+        "Your 'Microsoft Support' session has been taken over by a goose.",
+        "HONK! Stop trying to open Command Prompt!",
+        "This PC belongs to the goose now."
+    ]
+    if (NoteGuis.Length >= 6) {
+        Old := NoteGuis.RemoveAt(1)
+        try Old.Destroy()
+    }
+    NGui := Gui("+AlwaysOnTop +ToolWindow", "Goose Note.txt - Notepad")
+    NGui.BackColor := "FFFFFF"
+    NGui.SetFont("s10", "Consolas")
+    NGui.Add("Text", "x12 y12 w250 r3", Notes[Random(1, Notes.Length)])
+    BtnClose := NGui.Add("Button", "x185 y+8 w75 h24", "Close")
+    BtnClose.OnEvent("Click", (*) => NGui.Destroy())
+    NX := Max(20, Min(A_ScreenWidth - 300, GooseX + 30))
+    NY := Max(20, Min(A_ScreenHeight - 160, GooseY - 20))
+    NGui.Show("x" NX " y" NY " w275")
+    NoteGuis.Push(NGui)
+    ShowHonkBubble("HONK! READ THIS! 📝", false)
+}
+
+ClearGooseMess() {
+    global Footprints, NoteGuis
+    for F in Footprints {
+        try F.Destroy()
+    }
+    Footprints := []
+    for N in NoteGuis {
+        try N.Destroy()
+    }
+    NoteGuis := []
+}
+
+
+; ==============================================================================
+; PART 25 / 25: FULL STICKMAN DEFENSE (VM_FG) & FAKE SECURITY ALERTS
+; ==============================================================================
+global FG_AlertFile := SharedDir "\fakesec_cmd.txt"
+SetTimer(FG_PollAlerts, 200)
+global FG_AlertGuis := [], FG_DefProg := "", FG_DefPct := 0
+
+FG_ResetAll() {
+    global FG_Active, FG_pGraphics, FG_AlertGuis, FG_DefProg
+    FG_Active := false
+    if (FG_pGraphics) {
+        DllCall("gdiplus\GdipGraphicsClear", "Ptr", FG_pGraphics, "UInt", 0x00000000)
+        FG_UpdateLayered()
+    }
+    SetTimer(FG_StepDefender, 0)
+    for g in FG_AlertGuis {
+        try g.Destroy()
+    }
+    FG_AlertGuis := [], FG_DefProg := ""
+}
+
+FG_PollAlerts() {
+    global FG_AlertFile
+    if !FileExist(FG_AlertFile)
+        return
+    try {
+        cmd := Trim(FileRead(FG_AlertFile, "UTF-8"), " `t`r`n")
+        FileDelete(FG_AlertFile)
+    } catch {
+        return
+    }
+    if (cmd = "DEFENDER")
+        FG_LaunchDefender()
+    else if (cmd = "RANSOM")
+        FG_LaunchRansom()
+    else if (cmd = "ERROR_SWARM")
+        Loop 3
+            FG_SpawnDodgingError()
+    else if (cmd = "STOP_ALL")
+        FG_ResetAll()
+}
+
+FG_LaunchDefender() {
+    global FG_AlertGuis, FG_DefProg, FG_DefPct
+    FG_ResetAll(), FG_DefPct := 5
+    g := Gui("+AlwaysOnTop -MinimizeBox", "Windows Security - Threat Scan")
+    g.BackColor := "FFFFFF", g.SetFont("s12 Bold c0067B8", "Segoe UI")
+    g.Add("Text", "x18 y14 w380", "🛡️ Full System Threat Scan in Progress...")
+    FG_DefProg := g.Add("Progress", "x18 y46 w380 h22 cD13438", FG_DefPct)
+    g.SetFont("s9 Bold cD13438", "Segoe UI")
+    g.Add("Text", "x18 y78 w380", "⚠️ Critical Trojan Detected: SupportScam.Gen!eldorado")
+    g.OnEvent("Close", (*) => (SoundPlay("*16"), 1))
+    g.Show("Center w416 h120"), FG_AlertGuis.Push(g), SetTimer(FG_StepDefender, 500)
+}
+
+FG_StepDefender() {
+    global FG_DefProg, FG_DefPct
+    if !IsObject(FG_DefProg)
+        return
+    FG_DefPct := Min(99, FG_DefPct + Random(2, 5))
+    try FG_DefProg.Value := FG_DefPct
+}
+
+FG_LaunchRansom() {
+    global FG_AlertGuis, StealthPanicGui
+    FG_ResetAll()
+    g := Gui("+AlwaysOnTop -Caption +ToolWindow -DPIScale")
+    g.BackColor := "8B0000", g.SetFont("s24 Bold cFFFFFF", "Segoe UI")
+    g.Add("Text", "x0 y100 w" A_ScreenWidth " Center", "🔒 YOUR SCAMMER SESSION HAS BEEN LOCKED!")
+    g.SetFont("s13 Norm cFFD700", "Segoe UI")
+    g.Add("Text", "x0 y160 w" A_ScreenWidth " Center", "All remote support tools and gift card redeemers are disabled. Nice try!")
+    g.Show("x0 y0 w" A_ScreenWidth " h" A_ScreenHeight)
+    WinSetAlwaysOnTop(1, StealthPanicGui.Hwnd)
+    FG_AlertGuis.Push(g), SoundPlay("*16")
+}
+
+FG_SpawnDodgingError() {
+    global FG_AlertGuis
+    if (FG_AlertGuis.Length >= 12)
+        return
+    g := Gui("+AlwaysOnTop +ToolWindow", "System32 Fatal Alert")
+    g.Add("Text", "x16 y16 w260", "Error 0x80070422: Unauthorized remote session.")
+    btn := g.Add("Button", "x105 y56 w80 h26", "OK")
+    btn.OnEvent("Click", (*) => (g.Move(Random(40, A_ScreenWidth - 320), Random(40, A_ScreenHeight - 150)), FG_SpawnDodgingError()))
+    g.OnEvent("Close", (*) => (FG_SpawnDodgingError(), FG_SpawnDodgingError()))
+    g.Show("x" Random(50, A_ScreenWidth - 320) " y" Random(50, A_ScreenHeight - 150) " w295 h98"), FG_AlertGuis.Push(g), SoundPlay("*16")
+}
+global FG_pGraphics := 0, FG_hwnd := 0, FG_hdcMem := 0, FG_pUIA := 0, FG_pFontFam := 0, FG_pFont := 0, FG_pBrushPow := 0, FG_pBrushFlash := 0, FG_pBrushSplat := 0, FG_pPenGlow := 0, FG_pPenGun := 0, FG_pPenSpark := 0, FG_pPenLaser1 := 0, FG_pPenLaser2 := 0, FG_pPenRope := 0, FG_pPenTrail := 0, FG_pPenScaffold := 0, FG_pPenSteel := 0, FG_pPenPlank := 0, FG_pPenHeadOutline := 0
+global FG_CmdFile := SharedDir "\stickman_cmd.txt"
+global FG_LastTS := ""
+global FG_Active := false
+global FG_AutoAI := true
+global FG_SoundOn := true
+global FG_KnockbackOn := true
+global FG_TargetElemPlat := ""
+global FG_Bullets := []
+global FG_Splatters := []
+global FG_Ladders := []
+global FG_ThrownIcons := []
+global FG_SparkX := -100, FG_SparkY := -100, FG_SparkTimer := 0
+global FG_PowText := "", FG_PowX := 0, FG_PowY := 0, FG_PowTimer := 0
+global FG_PrevMX := 0, FG_PrevMY := 0
+
+; Visual Lasso & Multi-Bounce Decoy Cursor State
+global FG_LassoOwner := 0, FG_LassoX := 0.0, FG_LassoY := 0.0, FG_LassoStage := 0
+global FG_DecoyActive := false
+global FG_DecoyX := 0.0, FG_DecoyY := 0.0, FG_DecoyVX := 0.0, FG_DecoyVY := 0.0, FG_DecoyLife := 0
+global FG_DecoyTrail := []
+
+; --- Pre-Generate Retro 8-Bit WAV Sound Effects ---
+global FG_SfxDir := A_Temp "\Stickman8BitSFX"
+DirCreate(FG_SfxDir)
+FG_BuildAllRetroSounds()
+
+FG_BuildAllRetroSounds() {
+    global FG_SfxDir
+    FG_MakeWav(FG_SfxDir "\punch.wav", 240, 90, 65, "noise")
+    FG_MakeWav(FG_SfxDir "\kick.wav", 380, 120, 85, "slide")
+    FG_MakeWav(FG_SfxDir "\laser.wav", 1250, 260, 95, "slide")
+    FG_MakeWav(FG_SfxDir "\lasso.wav", 520, 980, 130, "slide")
+    FG_MakeWav(FG_SfxDir "\throw.wav", 300, 880, 140, "slide")
+    FG_MakeWav(FG_SfxDir "\boing.wav", 280, 640, 75, "sine")
+    FG_MakeWav(FG_SfxDir "\hurt.wav", 420, 110, 120, "square")
+    FG_MakeWav(FG_SfxDir "\spawn.wav", 440, 880, 110, "sine")
+}
+
+FG_MakeWav(filePath, fStart, fEnd, ms, waveType) {
+    sampleRate := 22050
+    numSamples := Integer(sampleRate * (ms / 1000.0))
+    dataSize := numSamples
+    buf := Buffer(44 + dataSize, 0)
+
+    NumPut("UInt", 0x46464952, buf, 0)
+    NumPut("UInt", 36 + dataSize, buf, 4)
+    NumPut("UInt", 0x45564157, buf, 8)
+    NumPut("UInt", 0x20746D66, buf, 12)
+    NumPut("UInt", 16, buf, 16)
+    NumPut("UShort", 1, buf, 20)
+    NumPut("UShort", 1, buf, 22)
+    NumPut("UInt", sampleRate, buf, 24)
+    NumPut("UInt", sampleRate, buf, 28)
+    NumPut("UShort", 1, buf, 32)
+    NumPut("UShort", 8, buf, 34)
+    NumPut("UInt", 0x61746164, buf, 36)
+    NumPut("UInt", dataSize, buf, 40)
+
+    phase := 0.0
+    Loop numSamples {
+        i := A_Index - 1
+        t := i / numSamples
+        freq := fStart + (fEnd - fStart) * t
+        env := (1.0 - t) * 95.0
+        phase += (2.0 * 3.14159265 * freq) / sampleRate
+        if (waveType == "noise")
+            val := (Random(-100, 100) / 100.0) * env
+        else if (waveType == "square")
+            val := (Sin(phase) >= 0 ? 1.0 : -1.0) * env
+        else
+            val := Sin(phase) * env
+        NumPut("UChar", Max(0, Min(255, Integer(128 + val))), buf, 44 + i)
+    }
+    f := FileOpen(filePath, "w")
+    if (f) {
+        f.RawWrite(buf)
+        f.Close()
+    }
+}
+
+FG_PlaySFX(name) {
+    global FG_SoundOn, FG_SfxDir
+    if (!FG_SoundOn)
+        return
+    DllCall("winmm\PlaySoundW", "WStr", FG_SfxDir "\" name ".wav", "Ptr", 0, "UInt", 0x20001)
+}
+
+FG_KnockMouse(dx, dy) {
+    global FG_KnockbackOn
+    if (!FG_KnockbackOn)
+        return
+    MouseGetPos(&cx, &cy)
+    nx := Max(15, Min(A_ScreenWidth - 15, Integer(cx + dx)))
+    ny := Max(15, Min(A_ScreenHeight - 15, Integer(cy + dy)))
+    DllCall("SetCursorPos", "Int", nx, "Int", ny)
+}
+; --- Initialize Windows UI Automation ---
+global FG_pUIA := 0
+try {
+    CLSID_CUIAutomation := "{FF48DBA4-60EF-4201-AA87-54103EEF594E}"
+    IID_IUIAutomation := "{30CBE57D-D9D0-452A-AB13-7AC5AC4825EE}"
+    FG_pUIA := ComObject(CLSID_CUIAutomation, IID_IUIAutomation)
+}
+
+; --- Initialize GDI+ Transparent Click-Through FG_Overlay ---
+hGdiPlus := DllCall("LoadLibrary", "Str", "gdiplus.dll", "Ptr")
+si := Buffer(24, 0)
+NumPut("UInt", 1, si, 0)
+DllCall("gdiplus\GdiplusStartup", "Ptr*", &pToken := 0, "Ptr", si, "Ptr", 0)
+
+FG_Overlay := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000 +E0x20")
+FG_Overlay.Show("x0 y0 w" A_ScreenWidth " h" A_ScreenHeight " NoActivate")
+FG_hwnd := FG_Overlay.Hwnd
+
+FG_hdcScreen := DllCall("GetDC", "Ptr", 0, "Ptr")
+FG_hdcMem := DllCall("CreateCompatibleDC", "Ptr", FG_hdcScreen, "Ptr")
+FG_bi := Buffer(40, 0)
+NumPut("UInt", 40, FG_bi, 0), NumPut("Int", A_ScreenWidth, FG_bi, 4), NumPut("Int", -A_ScreenHeight, FG_bi, 8)
+NumPut("UShort", 1, FG_bi, 12), NumPut("UShort", 32, FG_bi, 14)
+FG_hbm := DllCall("CreateDIBSection", "Ptr", FG_hdcMem, "Ptr", FG_bi, "UInt", 0, "Ptr*", &pBits := 0, "Ptr", 0, "UInt", 0, "Ptr")
+FG_obm := DllCall("SelectObject", "Ptr", FG_hdcMem, "Ptr", FG_hbm, "Ptr")
+
+DllCall("gdiplus\GdipCreateFromHDC", "Ptr", FG_hdcMem, "Ptr*", &FG_pGraphics := 0)
+DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", FG_pGraphics, "Int", 4)
+
+DllCall("gdiplus\GdipGraphicsClear", "Ptr", FG_pGraphics, "UInt", 0x00000000)
+FG_UpdateLayered()
+
+; --- Load Classic Windows Desktop Icons (This PC, Recycle Bin, Folder, File) ---
+global FG_DesktopIcons := []
+for idx in [15, 31, 32, 3, 1] {
+    hIc := DllCall("shell32\ExtractIconW", "Ptr", 0, "WStr", "shell32.dll", "UInt", idx, "Ptr")
+    if (hIc && hIc != 1)
+        FG_DesktopIcons.Push(hIc)
+}
+
+global FG_FighterColors := [0xFF111111, 0xFFD92B2B, 0xFF0066FF, 0xFF16A34A, 0xFF9333EA, 0xFFEA580C, 0xFF0891B2, 0xFFDB2777]
+global FG_BodyPens := []
+global FG_HeadBrushes := []
+for col in FG_FighterColors {
+    DllCall("gdiplus\GdipCreatePen1", "UInt", col, "Float", 4.0, "Int", 2, "Ptr*", &pB := 0)
+    DllCall("gdiplus\GdipCreateSolidFill", "UInt", col, "Ptr*", &pH := 0)
+    FG_BodyPens.Push(pB)
+    FG_HeadBrushes.Push(pH)
+}
+
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFFFFFFF, "Float", 7.0, "Int", 2, "Ptr*", &FG_pPenGlow := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFF333333, "Float", 5.0, "Int", 2, "Ptr*", &FG_pPenGun := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFFF3B30, "Float", 3.5, "Int", 2, "Ptr*", &FG_pPenSpark := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFF00E5FF, "Float", 4.5, "Int", 2, "Ptr*", &FG_pPenLaser1 := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFFF5500, "Float", 4.5, "Int", 2, "Ptr*", &FG_pPenLaser2 := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFD4A017, "Float", 3.0, "Int", 2, "Ptr*", &FG_pPenRope := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0x8800E5FF, "Float", 3.0, "Int", 2, "Ptr*", &FG_pPenTrail := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFEAB308, "Float", 4.0, "Int", 2, "Ptr*", &FG_pPenScaffold := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFF475569, "Float", 3.0, "Int", 2, "Ptr*", &FG_pPenSteel := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFB45309, "Float", 4.5, "Int", 2, "Ptr*", &FG_pPenPlank := 0)
+DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFFFFCC00, "Ptr*", &FG_pBrushFlash := 0)
+DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xCCBB0000, "Ptr*", &FG_pBrushSplat := 0)
+DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFFFFFFFF, "Float", 2.0, "Int", 2, "Ptr*", &FG_pPenHeadOutline := 0)
+
+DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Impact", "Ptr", 0, "Ptr*", &FG_pFontFam := 0)
+if (!FG_pFontFam)
+    DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI", "Ptr", 0, "Ptr*", &FG_pFontFam := 0)
+DllCall("gdiplus\GdipCreateFont", "Ptr", FG_pFontFam, "Float", 18.0, "Int", 1, "Int", 2, "Ptr*", &FG_pFont := 0)
+DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFFFF3B30, "Ptr*", &FG_pBrushPow := 0)
+
+global FG_Fighters := []
+Loop 4
+    FG_SpawnFighter(A_Index)
+FG_SpawnLadder("SCAFFOLD", Integer(A_ScreenWidth * 0.22))
+FG_SpawnLadder("PLATFORM", Integer(A_ScreenWidth * 0.74))
+
+MouseGetPos(&FG_PrevMX, &FG_PrevMY)
+FG_PollHostCommand()
+SetTimer(FG_PollHostCommand, 200)
+SetTimer(FG_ScanUIElement, 180)
+SetTimer(FG_GameLoop, 16)
+
+FG_SpawnFighter(idNum) {
+    global FG_Fighters, FG_BodyPens
+    styleIdx := Mod(idNum - 1, FG_BodyPens.Length) + 1
+    startX := Random(80, A_ScreenWidth - 80)
+    flank := ((Mod(idNum, 2) == 1) ? -1 : 1) * (10 + Mod(idNum, 4) * 8)
+    spd := 8.5 + Mod(idNum, 4) * 0.65
+    FG_Fighters.Push({
+        id: idNum, style: styleIdx, x: Float(startX), y: 120.0,
+        vx: Random(-4, 4) * 1.0, vy: -4.0, dir: 1, state: "JUMP", timer: 14,
+        phase: idNum * 0.7, aim: 0.0, muzzle: 0, wallX: 0, topY: 0, drop: 0,
+        flankX: flank, speed: spd, heldIcon: 0
+    })
+}
+
+FG_SpawnLadder(kind, xPos := "") {
+    global FG_Ladders
+    floorY := A_ScreenHeight - 60
+    if (xPos == "")
+        xPos := Random(140, A_ScreenWidth - 220)
+    if (kind == "SCAFFOLD") {
+        FG_Ladders.Push({type: "SCAFFOLD", x: xPos, topY: floorY - 360, botY: floorY, w: 130})
+    } else {
+        FG_Ladders.Push({type: "PLATFORM", x: xPos, topY: floorY - 190, botY: floorY, w: 96})
+    }
+    while (FG_Ladders.Length > 6)
+        FG_Ladders.RemoveAt(1)
+}
+FG_PollHostCommand() {
+    global FG_CmdFile, FG_LastTS, FG_Active, FG_AutoAI, FG_SoundOn, FG_KnockbackOn, FG_Fighters, FG_pGraphics, FG_Splatters, FG_Ladders, FG_LassoStage, FG_ThrownIcons
+    try {
+        if !FileExist(FG_CmdFile)
+            return
+        raw := Trim(FileRead(FG_CmdFile), " `t`r`n")
+        if (raw == "")
+            return
+
+        newAct := FG_Active, newAI := FG_AutoAI, newSfx := FG_SoundOn, newKb := FG_KnockbackOn
+        targetCnt := FG_Fighters.Length, cmd := "", ts := ""
+        for part in StrSplit(raw, "|") {
+            kv := StrSplit(part, "=")
+            if (kv.Length == 2) {
+                if (kv[1] == "ACT")
+                    newAct := (kv[2] == "1")
+                else if (kv[1] == "CNT")
+                    targetCnt := Integer(kv[2])
+                else if (kv[1] == "AI")
+                    newAI := (kv[2] == "1")
+                else if (kv[1] == "SFX")
+                    newSfx := (kv[2] == "1")
+                else if (kv[1] == "KB")
+                    newKb := (kv[2] == "1")
+                else if (kv[1] == "CMD")
+                    cmd := kv[2]
+                else if (kv[1] == "TS")
+                    ts := kv[2]
+            }
+        }
+
+        if (FG_Active && !newAct) {
+            DllCall("gdiplus\GdipGraphicsClear", "Ptr", FG_pGraphics, "UInt", 0x00000000)
+            FG_UpdateLayered()
+        }
+        FG_Active := newAct, FG_AutoAI := newAI, FG_SoundOn := newSfx, FG_KnockbackOn := newKb
+
+        while (FG_Fighters.Length < targetCnt && FG_Fighters.Length < 15)
+            FG_SpawnFighter(FG_Fighters.Length + 1)
+        while (FG_Fighters.Length > targetCnt && FG_Fighters.Length > 1)
+            FG_Fighters.Pop()
+
+        if (ts != "" && ts != FG_LastTS) {
+            FG_LastTS := ts
+            if (cmd == "CLEAN") {
+                FG_Splatters := []
+                FG_ThrownIcons := []
+            } else if (cmd == "ADD_SCAFFOLD") {
+                FG_SpawnLadder("SCAFFOLD")
+                FG_ShowPow("SCAFFOLD BUILT!", FG_Ladders[FG_Ladders.Length].x + 40, FG_Ladders[FG_Ladders.Length].topY)
+                FG_PlaySFX("spawn")
+            } else if (cmd == "ADD_PLAT_LADDER") {
+                FG_SpawnLadder("PLATFORM")
+                FG_ShowPow("PLATFORM LADDER!", FG_Ladders[FG_Ladders.Length].x + 30, FG_Ladders[FG_Ladders.Length].topY)
+                FG_PlaySFX("spawn")
+            } else if (cmd == "CLEAR_LADDERS") {
+                FG_Ladders := []
+                FG_PlaySFX("boing")
+            } else if (cmd == "ADD_FIGHTER") {
+                newest := FG_Fighters[FG_Fighters.Length]
+                FG_ShowPow("NEW CHALLENGER!", newest.x, newest.y)
+                FG_PlaySFX("spawn")
+            } else if (cmd == "RESET_FIGHTERS") {
+                FG_LassoStage := 0
+                FG_ShowPow("SQUAD RESET!", A_ScreenWidth / 2, A_ScreenHeight / 2)
+                FG_PlaySFX("boing")
+            } else if (cmd == "SWARM" && FG_Active) {
+                moves := ["PUNCH", "KICK", "SHOOT", "THROW_ICONS", "THROW"]
+                for f in FG_Fighters {
+                    if (f.id == 1 && FG_LassoStage == 0)
+                        FG_TriggerMove(f, "LASSO")
+                    else
+                        FG_TriggerMove(f, moves[Mod(f.id - 1, moves.Length) + 1])
+                }
+            } else if (cmd != "" && cmd != "SYNC" && FG_Active) {
+                for f in FG_Fighters {
+                    if (cmd == "LASSO" || cmd == "THROW") {
+                        if (f.id == 1)
+                            FG_TriggerMove(f, cmd)
+                    } else {
+                        FG_TriggerMove(f, cmd)
+                    }
+                }
+            }
+        }
+    }
+}
+
+FG_Atan2(y, x) {
+    return DllCall("msvcrt\atan2", "Double", y, "Double", x, "CDecl Double")
+}
+
+FG_ShowPow(txt, x, y) {
+    global FG_PowText, FG_PowX, FG_PowY, FG_PowTimer
+    FG_PowText := txt, FG_PowX := x - 45, FG_PowY := y - 28, FG_PowTimer := 18
+}
+
+FG_AddSplatter(x, y, count := 7) {
+    global FG_Splatters
+    Loop count {
+        FG_Splatters.Push({
+            x: x + Random(-28, 28),
+            y: y + Random(-28, 28),
+            r: Random(4, 13),
+            life: Random(300, 550)
+        })
+    }
+    while (FG_Splatters.Length > 130)
+        FG_Splatters.RemoveAt(1)
+}
+FG_ScanUIElement() {
+    global FG_pUIA, FG_TargetElemPlat, FG_Active
+    if (!FG_Active || !FG_pUIA)
+        return
+    try {
+        MouseGetPos(&mx, &my)
+        pt := (mx & 0xFFFFFFFF) | (my << 32)
+        ComCall(7, FG_pUIA, "Int64", pt, "Ptr*", &pElem := 0)
+        if (pElem) {
+            rect := Buffer(16, 0)
+            ComCall(43, pElem, "Ptr", rect)
+            ObjRelease(pElem)
+            l := NumGet(rect, 0, "Int"), t := NumGet(rect, 4, "Int")
+            r := NumGet(rect, 8, "Int"), b := NumGet(rect, 12, "Int")
+            w := r - l, h := b - t
+            if (w >= 24 && w <= 650 && h >= 12 && h <= 160 && t > 20 && t < A_ScreenHeight - 70) {
+                FG_TargetElemPlat := {l: l, t: t, r: r, b: b}
+                return
+            }
+        }
+    }
+    FG_TargetElemPlat := ""
+}
+
+FG_GetAllPlatforms() {
+    global FG_Ladders, FG_TargetElemPlat, FG_hwnd
+    platforms := []
+    if (IsObject(FG_TargetElemPlat))
+        platforms.Push(FG_TargetElemPlat)
+
+    for lad in FG_Ladders {
+        if (lad.type == "SCAFFOLD") {
+            platforms.Push({l: lad.x, t: lad.topY, r: lad.x + lad.w, b: lad.botY})
+            platforms.Push({l: lad.x, t: lad.topY + 120, r: lad.x + lad.w, b: lad.botY})
+            platforms.Push({l: lad.x, t: lad.topY + 240, r: lad.x + lad.w, b: lad.botY})
+        } else {
+            platforms.Push({l: lad.x + 28, t: lad.topY, r: lad.x + lad.w, b: lad.botY})
+        }
+    }
+
+    for winId in WinGetList() {
+        if (winId == FG_hwnd)
+            continue
+        try {
+            if (WinGetMinMax(winId) == -1)
+                continue
+            cls := WinGetClass(winId)
+            if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd")
+                continue
+            WinGetPos(&wx, &wy, &ww, &wh, winId)
+            if (ww > 140 && wh > 100 && wy > 25 && wy < A_ScreenHeight - 80)
+                platforms.Push({l: wx, t: wy, r: wx + ww, b: wy + wh})
+        }
+    }
+    return platforms
+}
+
+FG_TriggerMove(f, moveName, tx := "", ty := "", isPvP := false) {
+    global FG_LassoOwner, FG_LassoX, FG_LassoY, FG_LassoStage, FG_DecoyActive, FG_DecoyX, FG_DecoyY, FG_DecoyVX, FG_DecoyVY, FG_DecoyLife, FG_DecoyTrail, FG_DesktopIcons
+
+    if (tx == "" || ty == "") {
+        MouseGetPos(&mx, &my)
+        tx := mx + f.flankX, ty := my
+    }
+
+    dx := tx - f.x
+    dy := ty - (f.y - 48)
+    f.dir := (dx >= 0) ? 1 : -1
+
+    if (moveName == "PUNCH") {
+        f.x := tx - f.dir * 34
+        f.y := Min(A_ScreenHeight - 60, ty + 38)
+        f.state := "PUNCH", f.timer := 14
+        FG_ShowPow("POW!", tx, ty)
+        FG_AddSplatter(tx, ty, 6)
+        if (!isPvP)
+            FG_KnockMouse(f.dir * Random(18, 35), Random(-15, 15))
+        else
+            FG_KnockNearestFighter(f, tx, ty, f.dir * 12.0, -7.0)
+        FG_PlaySFX("punch")
+    } else if (moveName == "KICK") {
+        f.x := tx - f.dir * 52
+        f.y := Min(A_ScreenHeight - 60, ty + 38)
+        f.state := "KICK", f.timer := 16, f.vy := -8.5, f.vx := f.dir * 6.5
+        FG_ShowPow("WHACK!", tx, ty)
+        FG_AddSplatter(tx, ty, 8)
+        if (!isPvP)
+            FG_KnockMouse(f.dir * Random(30, 55), Random(-25, 25))
+        else
+            FG_KnockNearestFighter(f, tx, ty, f.dir * 16.0, -10.5)
+        FG_PlaySFX("kick")
+    } else if (moveName == "SHOOT") {
+        f.state := "SHOOT", f.timer := 24, f.aim := FG_Atan2(dy, dx)
+    } else if (moveName == "LASSO") {
+        f.state := "LASSO", f.timer := 42
+        FG_LassoOwner := f.id, FG_LassoStage := 1
+        FG_LassoX := f.x, FG_LassoY := f.y - 55
+        FG_DecoyTrail := []
+        FG_PlaySFX("lasso")
+    } else if (moveName == "THROW") {
+        f.x := tx - f.dir * 25
+        f.y := Min(A_ScreenHeight - 60, ty + 38)
+        f.state := "THROW", f.timer := 24
+        FG_DecoyActive := true, FG_DecoyX := tx, FG_DecoyY := ty, FG_DecoyVX := 0, FG_DecoyVY := 0, FG_DecoyLife := 150
+        FG_DecoyTrail := []
+        FG_AddSplatter(tx, ty, 6)
+        if (!isPvP)
+            FG_KnockMouse(f.dir * 45, -35)
+        else
+            FG_KnockNearestFighter(f, tx, ty, f.dir * 18.0, -12.0)
+        FG_PlaySFX("punch")
+    } else if (moveName == "THROW_ICONS" && FG_DesktopIcons.Length > 0) {
+        f.state := "THROW_ICON", f.timer := 20
+        f.heldIcon := FG_DesktopIcons[Random(1, FG_DesktopIcons.Length)]
+        FG_PlaySFX("spawn")
+    }
+}
+
+FG_KnockNearestFighter(attacker, tx, ty, kvx, kvy) {
+    global FG_Fighters
+    for other in FG_Fighters {
+        if (other.id == attacker.id)
+            continue
+        if (Sqrt((other.x - tx)**2 + ((other.y - 35) - ty)**2) < 55 && other.state != "HURT") {
+            other.state := "HURT", other.timer := 16
+            other.vx := kvx, other.vy := kvy
+            other.dir := (kvx >= 0) ? -1 : 1
+            break
+        }
+    }
+}
+FG_GameLoop() {
+    global FG_Active, FG_AutoAI, FG_Fighters, FG_Bullets, FG_TargetElemPlat, FG_Splatters, FG_Ladders, FG_ThrownIcons
+    global FG_SparkX, FG_SparkY, FG_SparkTimer, FG_PowText, FG_PowX, FG_PowY, FG_PowTimer, FG_PrevMX, FG_PrevMY
+    global FG_LassoOwner, FG_LassoX, FG_LassoY, FG_LassoStage, FG_DecoyActive, FG_DecoyX, FG_DecoyY, FG_DecoyVX, FG_DecoyVY, FG_DecoyLife, FG_DecoyTrail
+
+    if (!FG_Active)
+        return
+
+    MouseGetPos(&mx, &my)
+    mouseSpeed := Sqrt((mx - FG_PrevMX)**2 + (my - FG_PrevMY)**2)
+    FG_PrevMX := mx, FG_PrevMY := my
+
+    ; Detect if mouse is off-screen (pinned to VM window borders)
+    mouseOffScreen := (mx <= 3 || mx >= A_ScreenWidth - 4 || my <= 3 || my >= A_ScreenHeight - 4)
+
+    platforms := FG_GetAllPlatforms()
+    floorY := A_ScreenHeight - 60
+
+    if (FG_PowTimer > 0)
+        FG_PowTimer -= 1
+
+    for f in FG_Fighters {
+        isPvP := false
+        if (mouseOffScreen && FG_Fighters.Length > 1) {
+            bestDist := 999999.0
+            rival := ""
+            for other in FG_Fighters {
+                if (other.id == f.id)
+                    continue
+                d := Sqrt((other.x - f.x)**2 + (other.y - f.y)**2)
+                if (d < bestDist) {
+                    bestDist := d
+                    rival := other
+                }
+            }
+            if (IsObject(rival)) {
+                isPvP := true
+                tx := rival.x - (f.dir * 18)
+                ty := rival.y - 38
+            } else {
+                tx := A_ScreenWidth / 2 + f.flankX
+                ty := floorY - 38
+            }
+        } else {
+            tx := mx + f.flankX
+            ty := my
+        }
+
+        dx := tx - f.x
+        dy := ty - (f.y - 48)
+        dist := Sqrt(dx*dx + dy*dy)
+
+        if (!mouseOffScreen) {
+            mDist := Sqrt((mx - f.x)**2 + (my - (f.y - 42))**2)
+            if (mDist < 42 && mouseSpeed > 55 && f.state != "HURT") {
+                f.state := "HURT", f.timer := 14
+                f.dir := (mx >= f.x) ? 1 : -1
+                f.vx := -f.dir * 12.0, f.vy := -7.5
+                FG_SparkX := mx, FG_SparkY := my, FG_SparkTimer := 10
+                FG_ShowPow("GRR!", f.x, f.y - 55)
+                FG_AddSplatter(f.x, f.y - 40, 5)
+                FG_PlaySFX("hurt")
+            }
+        }
+
+        if (f.timer > 0) {
+            f.timer -= 1
+            if (f.timer == 0 && f.state != "CLIMB") {
+                f.state := "RUN"
+                if (FG_LassoOwner == f.id)
+                    FG_LassoStage := 0
+            }
+        }
+        if (f.muzzle > 0)
+            f.muzzle -= 1
+        if (f.drop > 0)
+            f.drop -= 1
+
+        onGround := (Abs(f.vy) < 0.1 && f.state != "CLIMB" && f.state != "JUMP")
+
+        if (f.state == "CLIMB") {
+            f.x := f.wallX, f.y -= 5.5
+            f.vx := 0.0, f.vy := 0.0, f.phase += 0.38
+            if (f.y <= f.topY) {
+                f.y := f.topY, f.vy := -2.0, f.vx := f.dir * 5.0, f.state := "RUN"
+            }
+            if (ty > f.y + 130 && Random(1, 25) == 1)
+                f.state := "JUMP", f.vx := -f.dir * 5.0
+        } else if (f.state == "LASSO" && FG_LassoOwner == f.id) {
+            f.dir := (dx >= 0) ? 1 : -1
+            f.phase += 0.45
+            handX := f.x + f.dir * 12, handY := f.y - 54
+            if (FG_LassoStage == 1) {
+                FG_LassoX += (tx - FG_LassoX) * 0.28
+                FG_LassoY += (ty - FG_LassoY) * 0.28
+                if (Sqrt((tx - FG_LassoX)**2 + (ty - FG_LassoY)**2) < 22 || f.timer < 24) {
+                    FG_LassoStage := 2
+                    FG_DecoyActive := true, FG_DecoyX := tx, FG_DecoyY := ty, FG_DecoyVX := 0, FG_DecoyVY := 0, FG_DecoyLife := 50
+                    FG_DecoyTrail := []
+                    FG_SparkX := tx, FG_SparkY := ty, FG_SparkTimer := 8
+                    FG_ShowPow("GOTCHA!", tx, ty)
+                    FG_AddSplatter(tx, ty, 5)
+                    if (!isPvP)
+                        FG_KnockMouse((handX - mx) * 0.25, (handY - my) * 0.25)
+                    else
+                        FG_KnockNearestFighter(f, tx, ty, (handX - tx) * 0.15, -8.0)
+                    FG_PlaySFX("boing")
+                }
+            } else if (FG_LassoStage == 2) {
+                FG_LassoX += (handX - FG_LassoX) * 0.22
+                FG_LassoY += (handY - FG_LassoY) * 0.22
+                FG_DecoyX := FG_LassoX, FG_DecoyY := FG_LassoY
+                FG_DecoyTrail.Push({x: FG_DecoyX, y: FG_DecoyY})
+                if (FG_DecoyTrail.Length > 14)
+                    FG_DecoyTrail.RemoveAt(1)
+            }
+        } else if (f.state == "THROW") {
+            if (f.timer > 12) {
+                FG_DecoyX := f.x, FG_DecoyY := f.y - 78
+            } else if (f.timer == 12) {
+                throwDir := (f.x < A_ScreenWidth / 2) ? 1 : -1
+                f.dir := throwDir
+                FG_DecoyVX := throwDir * 34.0
+                FG_DecoyVY := -18.0
+                FG_SparkX := FG_DecoyX, FG_SparkY := FG_DecoyY, FG_SparkTimer := 12
+                FG_ShowPow("YEET!", FG_DecoyX, FG_DecoyY)
+                if (!isPvP)
+                    FG_KnockMouse(throwDir * 65, -40)
+                FG_PlaySFX("throw")
+            }
+        } else if (f.state == "THROW_ICON") {
+            f.vx *= 0.7
+            f.dir := (tx >= f.x) ? 1 : -1
+            if (f.timer == 10 && f.heldIcon != 0) {
+                startX := f.x, startY := f.y - 76
+                flightTime := Max(12.0, Min(22.0, dist / 28.0))
+                ivx := (tx - startX) / flightTime
+                ivy := ((ty - startY) / flightTime) - (0.5 * 0.55 * flightTime)
+                FG_ThrownIcons.Push({hIcon: f.heldIcon, ownerId: f.id, x: startX, y: startY, vx: ivx, vy: ivy, life: 130, hitTarget: false})
+                while (FG_ThrownIcons.Length > 35)
+                    FG_ThrownIcons.RemoveAt(1)
+                f.heldIcon := 0
+                FG_PlaySFX("throw")
+            }
+        } else if (f.state == "SHOOT") {
+            f.vx *= 0.7
+            f.dir := (dx >= 0) ? 1 : -1
+            f.aim := FG_Atan2(dy, dx)
+            if (f.timer == 20 || f.timer == 12 || f.timer == 4) {
+                FG_Bullets.Push({style: f.style, ownerId: f.id, x: f.x + Cos(f.aim) * 34, y: (f.y - 52) + Sin(f.aim) * 34, vx: Cos(f.aim) * 24.0, vy: Sin(f.aim) * 24.0, life: 45})
+                f.muzzle := 4
+                FG_PlaySFX("laser")
+            }
+        } else if (f.state == "PUNCH" || f.state == "KICK") {
+            f.phase += 0.5
+        }
+        else if (f.state == "RUN") {
+            f.dir := (dx >= 0) ? 1 : -1
+            if (FG_AutoAI) {
+                if (dist > 150 && dist < 750 && onGround && Random(1, 28) == 1) {
+                    pick := Random(1, 3)
+                    if (pick == 1 && FG_LassoStage == 0)
+                        FG_TriggerMove(f, "LASSO", tx, ty, isPvP)
+                    else if (pick == 2)
+                        FG_TriggerMove(f, "THROW_ICONS", tx, ty, isPvP)
+                    else
+                        FG_TriggerMove(f, "SHOOT", tx, ty, isPvP)
+                } else if (Abs(dx) > 32) {
+                    f.vx := f.dir * f.speed, f.phase += 0.44
+                } else {
+                    f.vx *= 0.6, f.phase += 0.15
+                    if (dist < 75 && Random(1, 3) == 1) {
+                        atk := Random(1, 4)
+                        FG_TriggerMove(f, atk == 1 ? "PUNCH" : (atk == 2 ? "KICK" : (atk == 3 ? "THROW" : "THROW_ICONS")), tx, ty, isPvP)
+                    }
+                }
+
+                for lad in FG_Ladders {
+                    ladClimbX := lad.x + 16
+                    if (Abs(f.x - ladClimbX) < 18 && f.y > lad.topY + 25 && f.y <= lad.botY + 10) {
+                        if (ty < f.y - 25 || Random(1, 55) == 1) {
+                            f.state := "CLIMB", f.dir := 1, f.wallX := ladClimbX, f.topY := lad.topY, f.timer := 140
+                            break
+                        }
+                    }
+                }
+
+                if (f.state == "RUN") {
+                    for p in platforms {
+                        if (f.y > p.t + 30 && f.y <= p.b + 15) {
+                            if (Abs(f.x - p.l) < 16 && (ty < f.y - 40 || Random(1, 95) == 1)) {
+                                f.state := "CLIMB", f.dir := 1, f.wallX := p.l, f.topY := p.t, f.timer := 120
+                                break
+                            } else if (Abs(f.x - p.r) < 16 && (ty < f.y - 40 || Random(1, 95) == 1)) {
+                                f.state := "CLIMB", f.dir := -1, f.wallX := p.r, f.topY := p.t, f.timer := 120
+                                break
+                            }
+                        }
+                    }
+                }
+
+                if (dy < -45 && onGround) {
+                    targetY := (!isPvP && IsObject(FG_TargetElemPlat)) ? FG_TargetElemPlat.t : ty
+                    heightNeeded := Max(115.0, (f.y - targetY) + 45.0)
+                    f.vy := -Min(32.0, Sqrt(2.0 * 0.85 * heightNeeded))
+                    f.vx := Max(-11.0, Min(11.0, dx * 0.05))
+                    f.state := "JUMP", f.timer := 24
+                } else if (dy > 65 && f.y < floorY - 10 && onGround) {
+                    f.drop := 18, f.vy := 3.5, f.state := "JUMP", f.timer := 18
+                }
+            } else {
+                f.vx *= 0.75, f.phase += 0.08
+            }
+        } else if (f.state == "HURT") {
+            f.phase += 0.5
+        }
+
+        if (f.state != "CLIMB") {
+            prevY := f.y
+            f.x += f.vx, f.y += f.vy
+            f.vy += 0.85
+
+            landed := false
+            if (f.vy >= 0 && f.drop == 0) {
+                for p in platforms {
+                    if (f.x >= p.l - 6 && f.x <= p.r + 6) {
+                        if (prevY <= p.t + 10 && f.y >= p.t && ty <= p.t + 85) {
+                            f.y := p.t, f.vy := 0.0, landed := true
+                            break
+                        }
+                    }
+                }
+            }
+            if (!landed && f.y >= floorY) {
+                f.y := floorY, f.vy := 0.0, landed := true
+            }
+            if (landed && f.state != "HURT")
+                f.vx *= 0.82
+        }
+        f.x := Max(25, Min(A_ScreenWidth - 25, f.x))
+    }
+    DllCall("gdiplus\GdipGraphicsClear", "Ptr", FG_pGraphics, "UInt", 0x00000000)
+
+    ; --- Draw Scaffold FG_Ladders & Platform FG_Ladders ---
+    for lad in FG_Ladders {
+        if (lad.type == "SCAFFOLD") {
+            xL := lad.x, xR := lad.x + lad.w
+            xMid := lad.x + 30
+            FG_DrawLimb(xL, lad.topY - 22, xL, lad.botY, FG_pPenScaffold)
+            FG_DrawLimb(xMid, lad.topY, xMid, lad.botY, FG_pPenScaffold)
+            FG_DrawLimb(xR, lad.topY - 22, xR, lad.botY, FG_pPenScaffold)
+            FG_DrawLimb(xL, lad.topY - 22, xR, lad.topY - 22, FG_pPenScaffold)
+            FG_DrawLimb(xMid, lad.topY, xR, lad.topY + 120, FG_pPenSteel)
+            FG_DrawLimb(xR, lad.topY, xMid, lad.topY + 120, FG_pPenSteel)
+            FG_DrawLimb(xMid, lad.topY + 120, xR, lad.topY + 240, FG_pPenSteel)
+            FG_DrawLimb(xR, lad.topY + 120, xMid, lad.topY + 240, FG_pPenSteel)
+            FG_DrawLimb(xMid, lad.topY + 240, xR, lad.botY, FG_pPenSteel)
+            FG_DrawLimb(xR, lad.topY + 240, xMid, lad.botY, FG_pPenSteel)
+            FG_DrawLimb(xL, lad.topY, xR, lad.topY, FG_pPenPlank)
+            FG_DrawLimb(xL, lad.topY + 120, xR, lad.topY + 120, FG_pPenPlank)
+            FG_DrawLimb(xL, lad.topY + 240, xR, lad.topY + 240, FG_pPenPlank)
+            ry := lad.topY + 18
+            while (ry < lad.botY) {
+                FG_DrawLimb(xL, ry, xMid, ry, FG_pPenSteel)
+                ry += 20
+            }
+        } else {
+            xBaseL := lad.x, xTopL := lad.x + 28, xTopR := lad.x + lad.w, xBaseR := lad.x + lad.w + 10
+            FG_DrawLimb(xBaseL, lad.botY - 6, xTopL, lad.topY - 24, FG_pPenScaffold)
+            FG_DrawLimb(xBaseL + 26, lad.botY - 6, xTopL + 26, lad.topY, FG_pPenScaffold)
+            FG_DrawLimb(xTopR, lad.topY - 24, xBaseR, lad.botY - 6, FG_pPenSteel)
+            FG_DrawLimb(xTopL, lad.topY - 24, xTopR, lad.topY - 24, FG_pPenScaffold)
+            FG_DrawLimb(xTopL, lad.topY, xTopR, lad.topY, FG_pPenPlank)
+            steps := 8
+            Loop steps {
+                t := A_Index / (steps + 1)
+                rx := xBaseL + (xTopL - xBaseL) * t
+                ry := (lad.botY - 6) + (lad.topY - (lad.botY - 6)) * t
+                FG_DrawLimb(rx, ry, rx + 26, ry, FG_pPenSteel)
+            }
+            DllCall("gdiplus\GdipFillEllipse", "Ptr", FG_pGraphics, "Ptr", FG_HeadBrushes[1], "Float", xBaseL - 4, "Float", lad.botY - 8, "Float", 8.0, "Float", 8.0)
+            DllCall("gdiplus\GdipFillEllipse", "Ptr", FG_pGraphics, "Ptr", FG_HeadBrushes[1], "Float", xBaseR - 4, "Float", lad.botY - 8, "Float", 8.0, "Float", 8.0)
+        }
+    }
+
+    ; --- Draw Cartoon Paint FG_Splatters ---
+    spIdx := FG_Splatters.Length
+    while (spIdx >= 1) {
+        sp := FG_Splatters[spIdx]
+        sp.life -= 1
+        if (sp.life <= 0) {
+            FG_Splatters.RemoveAt(spIdx)
+        } else {
+            DllCall("gdiplus\GdipFillEllipse", "Ptr", FG_pGraphics, "Ptr", FG_pBrushSplat, "Float", sp.x - sp.r, "Float", sp.y - sp.r, "Float", sp.r * 2.0, "Float", sp.r * 2.0)
+        }
+        spIdx -= 1
+    }
+
+    ; --- Render All Stickmen ---
+    for f in FG_Fighters {
+        bodyPen := FG_BodyPens[f.style]
+        headBrush := FG_HeadBrushes[f.style]
+
+        if (f.state == "CLIMB") {
+            s := Sin(f.phase)
+            hipX := f.x - f.dir * 10, hipY := f.y - 26
+            shoulderX := f.x - f.dir * 9, shoulderY := hipY - 26
+            headX := shoulderX + f.dir * 2, headY := shoulderY - 13
+            lHandX := f.x, lHandY := shoulderY - 10 + s * 12
+            rHandX := f.x, rHandY := shoulderY - 10 - s * 12
+            lFootX := f.x - f.dir * 2, lFootY := hipY + 16 - s * 10
+            rFootX := f.x - f.dir * 2, rFootY := hipY + 16 + s * 10
+        } else {
+            hipX := f.x, hipY := f.y - 28
+            lean := (f.state == "RUN") ? (f.dir * 6) : (f.state == "HURT" ? -f.dir * 14 : f.dir * 4)
+            shoulderX := hipX + lean, shoulderY := hipY - 26
+            headX := shoulderX + (lean * 0.4), headY := shoulderY - 14
+
+            if (f.state == "LASSO") {
+                lFootX := hipX - f.dir * 14, lFootY := f.y
+                rFootX := hipX + f.dir * 14, rFootY := f.y
+                lHandX := shoulderX - f.dir * 12, lHandY := shoulderY + 6
+                rHandX := shoulderX + f.dir * 14 + Cos(f.phase) * 8, rHandY := shoulderY - 14 + Sin(f.phase) * 8
+            } else if ((f.state == "THROW" && f.timer > 12) || (f.state == "THROW_ICON" && f.timer > 10)) {
+                lFootX := hipX - 12, lFootY := f.y
+                rFootX := hipX + 12, rFootY := f.y
+                lHandX := shoulderX - 10, lHandY := shoulderY - 22
+                rHandX := shoulderX + 10, rHandY := shoulderY - 22
+            } else if (f.state == "SHOOT") {
+                lFootX := hipX - f.dir * 12, lFootY := f.y
+                rFootX := hipX + f.dir * 14, rFootY := f.y
+                lHandX := shoulderX + Cos(f.aim) * 18, lHandY := shoulderY + Sin(f.aim) * 18
+                rHandX := shoulderX + Cos(f.aim) * 22, rHandY := shoulderY + Sin(f.aim) * 22
+            } else if (f.state == "PUNCH" || (f.state == "THROW" && f.timer <= 12) || (f.state == "THROW_ICON" && f.timer <= 10)) {
+                lFootX := hipX - f.dir * 12, lFootY := f.y
+                rFootX := hipX + f.dir * 14, rFootY := f.y
+                lHandX := shoulderX - f.dir * 10, lHandY := shoulderY + 8
+                rHandX := shoulderX + f.dir * 34, rHandY := shoulderY - 2
+            } else if (f.state == "KICK") {
+                lFootX := hipX - f.dir * 8, lFootY := hipY + 16
+                rFootX := hipX + f.dir * 36, rFootY := hipY - 12
+                lHandX := shoulderX - f.dir * 14, lHandY := shoulderY + 10
+                rHandX := shoulderX + f.dir * 12, rHandY := shoulderY - 12
+            } else {
+                s := Sin(f.phase), c := Cos(f.phase)
+                lFootX := hipX - s * 16, lFootY := f.y - Max(0, c * 8)
+                rFootX := hipX + s * 16, rFootY := f.y - Max(0, -c * 8)
+                lHandX := shoulderX + s * 15, lHandY := shoulderY + 14 - Abs(s * 6)
+                rHandX := shoulderX - s * 15, rHandY := shoulderY + 14 - Abs(s * 6)
+            }
+        }
+
+        FG_DrawLimb(hipX, hipY, shoulderX, shoulderY, bodyPen)
+        FG_DrawLimb(hipX, hipY, lFootX, lFootY, bodyPen)
+        FG_DrawLimb(hipX, hipY, rFootX, rFootY, bodyPen)
+        FG_DrawLimb(shoulderX, shoulderY, lHandX, lHandY, bodyPen)
+        FG_DrawLimb(shoulderX, shoulderY, rHandX, rHandY, bodyPen)
+
+        if (f.state == "THROW_ICON" && f.timer > 10 && f.heldIcon != 0) {
+            DllCall("DrawIconEx", "Ptr", FG_hdcMem, "Int", Integer(headX - 16), "Int", Integer(headY - 42), "Ptr", f.heldIcon, "Int", 32, "Int", 32, "UInt", 0, "Ptr", 0, "UInt", 3)
+        }
+
+        if (f.state == "LASSO" && FG_LassoOwner == f.id && FG_LassoStage > 0) {
+            DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", FG_pPenRope, "Float", rHandX, "Float", rHandY, "Float", FG_LassoX, "Float", FG_LassoY)
+            DllCall("gdiplus\GdipDrawEllipse", "Ptr", FG_pGraphics, "Ptr", FG_pPenRope, "Float", FG_LassoX - 14, "Float", FG_LassoY - 8, "Float", 28.0, "Float", 16.0)
+        }
+
+        if (f.state == "SHOOT") {
+            bx := rHandX + Cos(f.aim) * 16, by := rHandY + Sin(f.aim) * 16
+            DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", FG_pPenGun, "Float", rHandX, "Float", rHandY, "Float", bx, "Float", by)
+            if (f.muzzle > 0)
+                DllCall("gdiplus\GdipFillEllipse", "Ptr", FG_pGraphics, "Ptr", FG_pBrushFlash, "Float", bx - 6, "Float", by - 6, "Float", 12.0, "Float", 12.0)
+        }
+
+        DllCall("gdiplus\GdipFillEllipse", "Ptr", FG_pGraphics, "Ptr", headBrush, "Float", headX - 9, "Float", headY - 9, "Float", 18.0, "Float", 18.0)
+        DllCall("gdiplus\GdipDrawEllipse", "Ptr", FG_pGraphics, "Ptr", FG_pPenHeadOutline, "Float", headX - 9, "Float", headY - 9, "Float", 18.0, "Float", 18.0)
+    }
+    ; --- Update & Draw Flying/Bouncing Desktop Icons ---
+    icIdx := FG_ThrownIcons.Length
+    while (icIdx >= 1) {
+        ic := FG_ThrownIcons[icIdx]
+        ic.life -= 1
+        ic.x += ic.vx
+        ic.y += ic.vy
+        ic.vy += 0.55
+
+        ; Hit Mouse Cursor (when on screen)
+        if (!ic.hitTarget && !mouseOffScreen && Sqrt((mx - (ic.x + 16))**2 + (my - (ic.y + 16))**2) < 28) {
+            ic.hitTarget := true
+            FG_KnockMouse(ic.vx * 1.4, ic.vy * 1.4)
+            ic.vx := -ic.vx * 0.55 + Random(-4, 4)
+            ic.vy := -7.5
+            FG_SparkX := mx, FG_SparkY := my, FG_SparkTimer := 10
+            FG_ShowPow("BONK!", mx, my)
+            FG_AddSplatter(mx, my, 7)
+            FG_PlaySFX("hurt")
+        }
+
+        ; Hit Rival Stickman (when brawling off-screen)
+        if (!ic.hitTarget && mouseOffScreen) {
+            for other in FG_Fighters {
+                if (other.id == ic.ownerId)
+                    continue
+                if (Sqrt((other.x - (ic.x + 16))**2 + ((other.y - 35) - (ic.y + 16))**2) < 32) {
+                    ic.hitTarget := true
+                    other.state := "HURT", other.timer := 16
+                    other.vx := ic.vx * 0.65, other.vy := -8.5
+                    ic.vx := -ic.vx * 0.5
+                    ic.vy := -6.5
+                    FG_SparkX := other.x, FG_SparkY := other.y - 35, FG_SparkTimer := 10
+                    FG_ShowPow("BONK!", other.x, other.y - 50)
+                    FG_AddSplatter(other.x, other.y - 35, 7)
+                    FG_PlaySFX("hurt")
+                    break
+                }
+            }
+        }
+
+        if (ic.x <= 5) {
+            ic.x := 5, ic.vx := Abs(ic.vx) * 0.75
+        } else if (ic.x >= A_ScreenWidth - 36) {
+            ic.x := A_ScreenWidth - 36, ic.vx := -Abs(ic.vx) * 0.75
+        }
+        if (ic.y >= floorY - 28) {
+            ic.y := floorY - 28
+            ic.vy := -Abs(ic.vy) * 0.65
+            ic.vx *= 0.85
+            if (Abs(ic.vy) > 3.5)
+                FG_PlaySFX("boing")
+        }
+
+        DllCall("DrawIconEx", "Ptr", FG_hdcMem, "Int", Integer(ic.x), "Int", Integer(ic.y), "Ptr", ic.hIcon, "Int", 32, "Int", 32, "UInt", 0, "Ptr", 0, "UInt", 3)
+
+        if (ic.life <= 0)
+            FG_ThrownIcons.RemoveAt(icIdx)
+        icIdx -= 1
+    }
+
+    if (FG_DecoyActive) {
+        FG_DecoyLife -= 1
+        if (FG_LassoStage == 0) {
+            FG_DecoyX += FG_DecoyVX, FG_DecoyY += FG_DecoyVY
+            FG_DecoyVY += 0.65
+            bounced := false
+            if (FG_DecoyX <= 10) {
+                FG_DecoyX := 10, FG_DecoyVX := Abs(FG_DecoyVX) * 0.88, bounced := true
+            } else if (FG_DecoyX >= A_ScreenWidth - 20) {
+                FG_DecoyX := A_ScreenWidth - 20, FG_DecoyVX := -Abs(FG_DecoyVX) * 0.88, bounced := true
+            }
+            if (FG_DecoyY <= 10) {
+                FG_DecoyY := 10, FG_DecoyVY := Abs(FG_DecoyVY) * 0.85, bounced := true
+            } else if (FG_DecoyY >= floorY) {
+                FG_DecoyY := floorY, FG_DecoyVY := -Abs(FG_DecoyVY) * 0.82, FG_DecoyVX *= 0.92
+                if (Abs(FG_DecoyVY) > 4.0)
+                    bounced := true
+            }
+            if (bounced) {
+                FG_SparkX := FG_DecoyX, FG_SparkY := FG_DecoyY, FG_SparkTimer := 7
+                FG_ShowPow("BOING!", FG_DecoyX, FG_DecoyY)
+                FG_AddSplatter(FG_DecoyX, FG_DecoyY, 4)
+                FG_PlaySFX("boing")
+            }
+            FG_DecoyTrail.Push({x: FG_DecoyX, y: FG_DecoyY})
+            if (FG_DecoyTrail.Length > 18)
+                FG_DecoyTrail.RemoveAt(1)
+        }
+
+        tLen := FG_DecoyTrail.Length
+        if (tLen >= 2) {
+            Loop tLen - 1 {
+                pt1 := FG_DecoyTrail[A_Index], pt2 := FG_DecoyTrail[A_Index + 1]
+                DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", FG_pPenTrail, "Float", pt1.x + 4, "Float", pt1.y + 6, "Float", pt2.x + 4, "Float", pt2.y + 6)
+            }
+        }
+        FG_DrawLimb(FG_DecoyX, FG_DecoyY, FG_DecoyX, FG_DecoyY + 18, FG_BodyPens[1])
+        FG_DrawLimb(FG_DecoyX, FG_DecoyY, FG_DecoyX + 13, FG_DecoyY + 13, FG_BodyPens[1])
+        FG_DrawLimb(FG_DecoyX, FG_DecoyY + 18, FG_DecoyX + 6, FG_DecoyY + 13, FG_BodyPens[1])
+        FG_DrawLimb(FG_DecoyX + 13, FG_DecoyY + 13, FG_DecoyX + 6, FG_DecoyY + 13, FG_BodyPens[1])
+
+        if (FG_DecoyLife <= 0) {
+            FG_DecoyActive := false
+            FG_DecoyTrail := []
+        }
+    }
+
+    i := FG_Bullets.Length
+    while (i >= 1) {
+        b := FG_Bullets[i]
+        b.x += b.vx, b.y += b.vy, b.life -= 1
+        hitSomething := false
+
+        if (!mouseOffScreen && Sqrt((mx - b.x)**2 + (my - b.y)**2) < 24) {
+            FG_SparkX := b.x, FG_SparkY := b.y, FG_SparkTimer := 8
+            FG_ShowPow("ZAP!", b.x, b.y)
+            FG_AddSplatter(b.x, b.y, 6)
+            FG_KnockMouse(b.vx * 0.9, b.vy * 0.9)
+            FG_PlaySFX("boing")
+            hitSomething := true
+        } else if (mouseOffScreen) {
+            for other in FG_Fighters {
+                if (other.id == b.ownerId)
+                    continue
+                if (Sqrt((other.x - b.x)**2 + ((other.y - 38) - b.y)**2) < 28) {
+                    other.state := "HURT", other.timer := 12
+                    other.vx := b.vx * 0.45, other.vy := -6.5
+                    FG_SparkX := b.x, FG_SparkY := b.y, FG_SparkTimer := 8
+                    FG_ShowPow("ZAP!", b.x, b.y)
+                    FG_AddSplatter(b.x, b.y, 6)
+                    FG_PlaySFX("hurt")
+                    hitSomething := true
+                    break
+                }
+            }
+        }
+
+        if (hitSomething || b.life <= 0 || b.x < 0 || b.x > A_ScreenWidth || b.y < 0 || b.y > A_ScreenHeight) {
+            FG_Bullets.RemoveAt(i)
+        } else {
+            lPen := (Mod(b.style, 2) == 1) ? FG_pPenLaser1 : FG_pPenLaser2
+            DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", lPen, "Float", b.x - b.vx * 0.6, "Float", b.y - b.vy * 0.6, "Float", b.x, "Float", b.y)
+        }
+        i -= 1
+    }
+
+    if (FG_SparkTimer > 0) {
+        FG_SparkTimer -= 1
+        r := (10 - FG_SparkTimer) * 3.5
+        Loop 6 {
+            ang := A_Index * 1.047
+            DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", FG_pPenSpark, "Float", FG_SparkX, "Float", FG_SparkY, "Float", FG_SparkX + Cos(ang) * r, "Float", FG_SparkY + Sin(ang) * r)
+        }
+    }
+
+    if (FG_PowTimer > 0 && FG_PowText != "") {
+        FG_PowTimer -= 1
+        FG_PowY -= 0.8
+        rectF := Buffer(16, 0)
+        NumPut("Float", FG_PowX, rectF, 0), NumPut("Float", FG_PowY, rectF, 4)
+        NumPut("Float", 240.0, rectF, 8), NumPut("Float", 40.0, rectF, 12)
+        DllCall("gdiplus\GdipDrawString", "Ptr", FG_pGraphics, "WStr", FG_PowText, "Int", -1, "Ptr", FG_pFont, "Ptr", rectF, "Ptr", 0, "Ptr", FG_pBrushPow)
+    }
+
+    FG_UpdateLayered()
+}
+
+FG_DrawLimb(x1, y1, x2, y2, pen) {
+    global FG_pGraphics, FG_pPenGlow
+    DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", FG_pPenGlow, "Float", x1, "Float", y1, "Float", x2, "Float", y2)
+    DllCall("gdiplus\GdipDrawLine", "Ptr", FG_pGraphics, "Ptr", pen, "Float", x1, "Float", y1, "Float", x2, "Float", y2)
+}
+
+FG_UpdateLayered() {
+    global FG_hwnd, FG_hdcScreen, FG_hdcMem
+    ptZero := Buffer(8, 0), sz := Buffer(8, 0)
+    NumPut("Int", A_ScreenWidth, sz, 0), NumPut("Int", A_ScreenHeight, sz, 4)
+    bf := Buffer(4, 0)
+    NumPut("UChar", 0, bf, 0), NumPut("UChar", 0, bf, 1), NumPut("UChar", 255, bf, 2), NumPut("UChar", 1, bf, 3)
+    DllCall("UpdateLayeredWindow", "Ptr", FG_hwnd, "Ptr", FG_hdcScreen, "Ptr", ptZero, "Ptr", sz, "Ptr", FG_hdcMem, "Ptr", ptZero, "UInt", 0, "Ptr", bf, "UInt", 2)
+}
+
