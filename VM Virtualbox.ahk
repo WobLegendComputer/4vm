@@ -179,6 +179,40 @@ global hMenuHook := DllCall("SetWinEventHook", "UInt", 0x0006, "UInt", 0x0006,
     "Ptr", 0, "Ptr", MenuHookProc, "UInt", 0, "UInt", 0, "UInt", 0x0000, "Ptr")
 
 SetTimer(EnforceMenuAndWindowRules, 500)
+; --- Kilroy Peeking Overlay Globals & Timers ---
+global KilroyImgPath  := SharedDir "\kilroy.png"
+global KilroyIniFile  := SharedDir "\kilroy_settings.ini"
+global KilroySayFile  := SharedDir "\kilroy_say.txt"
+global KilroyFlagFile := SharedDir "\kilroy_trigger.txt"
+global KilroyOffFile  := SharedDir "\kilroy_off.txt"
+
+global pKilroyBitmap := 0, kilroyOrigW := 200, kilroyOrigH := 150
+global kilroyTargetPeek := Integer(IniRead(KilroyIniFile, "Settings", "PeekHeight", 85))
+global kilroyImgW := Integer(IniRead(KilroyIniFile, "Settings", "ImgWidth", 200))
+global kilroyHandCut := Integer(IniRead(KilroyIniFile, "Settings", "HandCut", 55))
+global kilroyImgH := 150, kilroyPeekOffset := 0, kilroyLastHwnd := 0
+global kilroyBubbleActive := false, kilroyBubbleW := 240, kilroyBubbleH := 80
+
+global KilroyHeadGui   := Gui("-Caption +E0x80000 +LastFound +ToolWindow +E0x20")
+global KilroyHandGui   := Gui("-Caption +E0x80000 +LastFound +ToolWindow +AlwaysOnTop +E0x20")
+global KilroyBubbleGui := Gui("-Caption +E0x80000 +LastFound +ToolWindow +AlwaysOnTop +E0x20")
+
+if FileExist(KilroyImgPath) {
+    pKilroyBitmap := Kilroy_CreateBitmapFromFile(KilroyImgPath)
+    kilroyOrigW   := Kilroy_GetImageWidth(pKilroyBitmap)
+    kilroyOrigH   := Kilroy_GetImageHeight(pKilroyBitmap)
+    if (kilroyOrigW > 0 && kilroyOrigH > 0) {
+        kilroyImgH := Round(kilroyOrigH * (kilroyImgW / kilroyOrigW))
+        KilroyHeadGui.Show("NA")
+        KilroyHandGui.Show("NA")
+        RebuildKilroyLayers()
+        KilroyHeadGui.Hide()
+        KilroyHandGui.Hide()
+    }
+}
+
+SetTimer(UpdateVMKilroy, 15)
+SetTimer(SyncKilroyFromHost, 250)
 
 
 OnClipboardChange(OnVMClipboardChanged)
@@ -210,6 +244,9 @@ MasterVmExitCleanup(ExitReason, ExitCode) {
         try IniWrite("0", ConfigFile, "Restrictions", key)
     for key in ["GreyView", "GreySort", "GreyRefresh", "GreyNew", "GreyExpBg", "GreyNewBg", "GreyDisplay", "GreyPersonal", "GreyTerminal", "GreyMoreOpts"]
         try IniWrite("0", ConfigFile, "DesktopMenu", key)
+HideAllKilroyGuis()
+if (pKilroyBitmap)
+    DllCall("gdiplus\GdipDisposeImage", "Ptr", pKilroyBitmap)
 
     return 0
 }
@@ -435,6 +472,11 @@ EmergencyUnfreezeEverything(*) {
         try IniWrite("0", ConfigFile, "Restrictions", key)
     for key in ["GreyView", "GreySort", "GreyRefresh", "GreyNew", "GreyExpBg", "GreyNewBg", "GreyDisplay", "GreyPersonal", "GreyTerminal", "GreyMoreOpts"]
         try IniWrite("0", ConfigFile, "DesktopMenu", key)
+
+HideAllKilroyGuis()
+try FileDelete(KilroyFlagFile)
+try FileAppend("1", KilroyOffFile)
+
 
     SoundBeep(1000, 120)
     SoundBeep(1500, 150)
@@ -4043,3 +4085,265 @@ IsMenuTargetActive() {
     }
     return false
 }
+
+; ==============================================================================
+; PART 22 / 22: KILROY PEEKING OVERLAY & LAYERED GDI+ RENDERERS
+; ==============================================================================
+HideAllKilroyGuis() {
+    global KilroyHeadGui, KilroyHandGui, KilroyBubbleGui, kilroyPeekOffset, kilroyBubbleActive
+    kilroyPeekOffset := 0
+    kilroyBubbleActive := false
+    try KilroyHeadGui.Hide()
+    try KilroyHandGui.Hide()
+    try KilroyBubbleGui.Hide()
+}
+
+RebuildKilroyLayers() {
+    global KilroyHeadGui, KilroyHandGui, pKilroyBitmap, kilroyImgW, kilroyImgH, kilroyHandCut
+    if (!pKilroyBitmap)
+        return
+    cutRatio := kilroyHandCut / 100.0
+    Kilroy_RenderCroppedGui(KilroyHeadGui.Hwnd, pKilroyBitmap, kilroyImgW, kilroyImgH, 0.0, 1.0)
+    Kilroy_RenderCroppedGui(KilroyHandGui.Hwnd, pKilroyBitmap, kilroyImgW, kilroyImgH, cutRatio, 1.0)
+}
+
+SyncKilroyFromHost() {
+    global kilroyTargetPeek, kilroyImgW, kilroyImgH, kilroyHandCut, kilroyOrigW, kilroyOrigH
+    global KilroyIniFile, KilroyOffFile, KilroySayFile, KilroyImgPath, pKilroyBitmap
+
+    if FileExist(KilroyOffFile) {
+        HideAllKilroyGuis()
+        return
+    }
+
+    ; Lazy-load kilroy.png if placed in Z:\Config after startup
+    if (!pKilroyBitmap && FileExist(KilroyImgPath)) {
+        pKilroyBitmap := Kilroy_CreateBitmapFromFile(KilroyImgPath)
+        kilroyOrigW   := Kilroy_GetImageWidth(pKilroyBitmap)
+        kilroyOrigH   := Kilroy_GetImageHeight(pKilroyBitmap)
+        if (kilroyOrigW > 0 && kilroyOrigH > 0) {
+            kilroyImgH := Round(kilroyOrigH * (kilroyImgW / kilroyOrigW))
+            KilroyHeadGui.Show("NA")
+            KilroyHandGui.Show("NA")
+            RebuildKilroyLayers()
+            KilroyHeadGui.Hide()
+            KilroyHandGui.Hide()
+        }
+    }
+
+    if FileExist(KilroyIniFile) {
+        try {
+            newPeek := Integer(IniRead(KilroyIniFile, "Settings", "PeekHeight", 85))
+            newW    := Integer(IniRead(KilroyIniFile, "Settings", "ImgWidth", 200))
+            newCut  := Integer(IniRead(KilroyIniFile, "Settings", "HandCut", 55))
+
+            kilroyTargetPeek := newPeek
+            if (newW != kilroyImgW || newCut != kilroyHandCut) {
+                kilroyImgW    := newW
+                kilroyImgH    := Round(kilroyOrigH * (kilroyImgW / kilroyOrigW))
+                kilroyHandCut := newCut
+                RebuildKilroyLayers()
+            }
+        }
+    }
+
+    if FileExist(KilroySayFile) {
+        try {
+            msg := Trim(FileRead(KilroySayFile, "UTF-8"))
+            FileDelete(KilroySayFile)
+            if (msg = "__HIDE__" || msg = "CLEAR") {
+                kilroyBubbleActive := false
+                KilroyBubbleGui.Hide()
+            } else if (msg != "") {
+                ShowKilroySpeechBubble(msg)
+            }
+        }
+    }
+}
+
+ShowKilroySpeechBubble(text) {
+    global KilroyBubbleGui, kilroyBubbleActive, kilroyBubbleW, kilroyBubbleH
+    Kilroy_DrawSpeechBalloon(KilroyBubbleGui.Hwnd, text, kilroyBubbleW, kilroyBubbleH)
+    kilroyBubbleActive := true
+    KilroyBubbleGui.Show("NA")
+    SetTimer(HideKilroySpeechBubble, -7000)
+}
+
+HideKilroySpeechBubble() {
+    global KilroyBubbleGui, kilroyBubbleActive
+    kilroyBubbleActive := false
+    try KilroyBubbleGui.Hide()
+}
+
+UpdateVMKilroy() {
+    global kilroyPeekOffset, kilroyTargetPeek, kilroyImgW, kilroyImgH, kilroyLastHwnd
+    global kilroyBubbleActive, kilroyBubbleW, kilroyBubbleH, KilroyFlagFile, KilroyOffFile, pKilroyBitmap
+    global KilroyHeadGui, KilroyHandGui, KilroyBubbleGui
+
+    if (!pKilroyBitmap || FileExist(KilroyOffFile)) {
+        HideAllKilroyGuis()
+        return
+    }
+
+    activeHwnd := WinExist("A")
+    if (activeHwnd) {
+        wClass := ""
+        try wClass := WinGetClass(activeHwnd)
+        if (wClass = "Progman" || wClass = "WorkerW" || wClass = "Shell_TrayWnd"
+         || activeHwnd = KilroyHeadGui.Hwnd || activeHwnd = KilroyHandGui.Hwnd || activeHwnd = KilroyBubbleGui.Hwnd)
+            activeHwnd := 0
+    }
+
+    if (!activeHwnd && FileExist(KilroyFlagFile) && kilroyLastHwnd && WinExist(kilroyLastHwnd))
+        activeHwnd := kilroyLastHwnd
+
+    if (activeHwnd) {
+        if (activeHwnd != kilroyLastHwnd) {
+            kilroyPeekOffset := 0
+            kilroyLastHwnd := activeHwnd
+        }
+
+        try WinGetPos(&winX, &winY, &winW, &winH, activeHwnd)
+        catch
+            return
+
+        if (kilroyPeekOffset < kilroyTargetPeek)
+            kilroyPeekOffset += 4
+        else if (kilroyPeekOffset > kilroyTargetPeek)
+            kilroyPeekOffset := kilroyTargetPeek
+
+        kX := winX + (winW // 2) - (kilroyImgW // 2)
+        kY := winY - kilroyPeekOffset
+
+        DllCall("SetWindowPos", "Ptr", KilroyHeadGui.Hwnd, "Ptr", activeHwnd, "Int", kX, "Int", kY, "Int", kilroyImgW, "Int", kilroyImgH, "UInt", 0x0010)
+        KilroyHeadGui.Show("NA")
+
+        if (kilroyPeekOffset >= kilroyTargetPeek - 15) {
+            DllCall("SetWindowPos", "Ptr", KilroyHandGui.Hwnd, "Ptr", -1, "Int", kX, "Int", kY, "Int", kilroyImgW, "Int", kilroyImgH, "UInt", 0x0010)
+            KilroyHandGui.Show("NA")
+        } else {
+            KilroyHandGui.Hide()
+        }
+
+        if (kilroyBubbleActive) {
+            bX := kX + kilroyImgW - 15
+            bY := Max(5, kY - 10)
+            DllCall("SetWindowPos", "Ptr", KilroyBubbleGui.Hwnd, "Ptr", -1, "Int", bX, "Int", bY, "Int", kilroyBubbleW, "Int", kilroyBubbleH, "UInt", 0x0010)
+            KilroyBubbleGui.Show("NA")
+        }
+    } else {
+        KilroyHandGui.Hide()
+        KilroyBubbleGui.Hide()
+        if (kilroyPeekOffset > 0 && kilroyLastHwnd && WinExist(kilroyLastHwnd)) {
+            try WinGetPos(&winX, &winY, &winW, &winH, kilroyLastHwnd)
+            kilroyPeekOffset -= 6
+            kX := winX + (winW // 2) - (kilroyImgW // 2)
+            kY := winY - kilroyPeekOffset
+            DllCall("SetWindowPos", "Ptr", KilroyHeadGui.Hwnd, "Ptr", kilroyLastHwnd, "Int", kX, "Int", kY, "Int", kilroyImgW, "Int", kilroyImgH, "UInt", 0x0010)
+        } else {
+            kilroyPeekOffset := 0
+            kilroyLastHwnd := 0
+            KilroyHeadGui.Hide()
+        }
+    }
+}
+
+Kilroy_DrawSpeechBalloon(hwnd, text, w, h) {
+    hbm := Kilroy_CreateDIBSection(w, h)
+    hdc := DllCall("CreateCompatibleDC", "Ptr", 0, "Ptr")
+    obm := DllCall("SelectObject", "Ptr", hdc, "Ptr", hbm, "Ptr")
+    DllCall("gdiplus\GdipCreateFromHDC", "Ptr", hdc, "Ptr*", &G := 0)
+    DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", G, "Int", 4)
+    DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", G, "Int", 4)
+
+    DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFFFFFFFF, "Ptr*", &pWhite := 0)
+    DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFF111111, "Ptr*", &pBlack := 0)
+    DllCall("gdiplus\GdipCreatePen1", "UInt", 0xFF000000, "Float", 2.5, "Int", 2, "Ptr*", &pPen := 0)
+
+    bx := 16, by := 4, bw := w - 20, bh := h - 8, r := 14, d := r * 2
+    DllCall("gdiplus\GdipCreatePath", "Int", 0, "Ptr*", &path := 0)
+    DllCall("gdiplus\GdipAddPathArc", "Ptr", path, "Float", bx, "Float", by, "Float", d, "Float", d, "Float", 180, "Float", 90)
+    DllCall("gdiplus\GdipAddPathArc", "Ptr", path, "Float", bx+bw-d, "Float", by, "Float", d, "Float", d, "Float", 270, "Float", 90)
+    DllCall("gdiplus\GdipAddPathArc", "Ptr", path, "Float", bx+bw-d, "Float", by+bh-d, "Float", d, "Float", d, "Float", 0, "Float", 90)
+    DllCall("gdiplus\GdipAddPathArc", "Ptr", path, "Float", bx, "Float", by+bh-d, "Float", d, "Float", d, "Float", 90, "Float", 90)
+    DllCall("gdiplus\GdipAddPathLine", "Ptr", path, "Float", bx, "Float", by + (bh * 0.65), "Float", 2, "Float", by + (bh * 0.75))
+    DllCall("gdiplus\GdipAddPathLine", "Ptr", path, "Float", 2, "Float", by + (bh * 0.75), "Float", bx, "Float", by + (bh * 0.42))
+    DllCall("gdiplus\GdipClosePathFigure", "Ptr", path)
+
+    DllCall("gdiplus\GdipFillPath", "Ptr", G, "Ptr", pWhite, "Ptr", path)
+    DllCall("gdiplus\GdipDrawPath", "Ptr", G, "Ptr", pPen, "Ptr", path)
+
+    DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Comic Sans MS", "Ptr", 0, "Ptr*", &hFamily := 0)
+    if (!hFamily)
+        DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI", "Ptr", 0, "Ptr*", &hFamily := 0)
+    DllCall("gdiplus\GdipCreateFont", "Ptr", hFamily, "Float", 11, "Int", 1, "Int", 3, "Ptr*", &hFont := 0)
+    DllCall("gdiplus\GdipCreateStringFormat", "Int", 0, "Int", 0, "Ptr*", &hFormat := 0)
+    DllCall("gdiplus\GdipSetStringFormatAlign", "Ptr", hFormat, "Int", 1)
+    DllCall("gdiplus\GdipSetStringFormatLineAlign", "Ptr", hFormat, "Int", 1)
+
+    rectF := Buffer(16, 0)
+    NumPut("Float", bx + 8, "Float", by + 4, "Float", bw - 16, "Float", bh - 8, rectF)
+    DllCall("gdiplus\GdipDrawString", "Ptr", G, "WStr", text, "Int", -1, "Ptr", hFont, "Ptr", rectF, "Ptr", hFormat, "Ptr", pBlack)
+
+    ptSrc := Buffer(8, 0), ptDst := Buffer(8, 0), size := Buffer(8, 0)
+    NumPut("Int", w, "Int", h, size)
+    DllCall("UpdateLayeredWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", ptDst, "Ptr", size, "Ptr", hdc, "Ptr", ptSrc, "UInt", 0, "UInt*", 0x01FF0000, "UInt", 2)
+
+    DllCall("gdiplus\GdipDeleteStringFormat", "Ptr", hFormat)
+    DllCall("gdiplus\GdipDeleteFont", "Ptr", hFont)
+    DllCall("gdiplus\GdipDeleteFontFamily", "Ptr", hFamily)
+    DllCall("gdiplus\GdipDeletePath", "Ptr", path)
+    DllCall("gdiplus\GdipDeletePen", "Ptr", pPen)
+    DllCall("gdiplus\GdipDeleteBrush", "Ptr", pWhite)
+    DllCall("gdiplus\GdipDeleteBrush", "Ptr", pBlack)
+    DllCall("SelectObject", "Ptr", hdc, "Ptr", obm)
+    DllCall("DeleteObject", "Ptr", hbm)
+    DllCall("DeleteDC", "Ptr", hdc)
+    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", G)
+}
+
+Kilroy_RenderCroppedGui(hwnd, pBitmap, w, h, startRatio, endRatio) {
+    hbm := Kilroy_CreateDIBSection(w, h)
+    hdc := DllCall("CreateCompatibleDC", "Ptr", 0, "Ptr")
+    obm := DllCall("SelectObject", "Ptr", hdc, "Ptr", hbm, "Ptr")
+    DllCall("gdiplus\GdipCreateFromHDC", "Ptr", hdc, "Ptr*", &G := 0)
+    DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", G, "Int", 7)
+    clipY := Round(h * startRatio)
+    clipH := Round(h * (endRatio - startRatio))
+    DllCall("gdiplus\GdipSetClipRectI", "Ptr", G, "Int", 0, "Int", clipY, "Int", w, "Int", clipH, "Int", 0)
+    DllCall("gdiplus\GdipDrawImageRectI", "Ptr", G, "Ptr", pBitmap, "Int", 0, "Int", 0, "Int", w, "Int", h)
+
+    ptSrc := Buffer(8, 0), ptDst := Buffer(8, 0), size := Buffer(8, 0)
+    NumPut("Int", w, "Int", h, size)
+    DllCall("UpdateLayeredWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", ptDst, "Ptr", size, "Ptr", hdc, "Ptr", ptSrc, "UInt", 0, "UInt*", 0x01FF0000, "UInt", 2)
+
+    DllCall("SelectObject", "Ptr", hdc, "Ptr", obm)
+    DllCall("DeleteObject", "Ptr", hbm)
+    DllCall("DeleteDC", "Ptr", hdc)
+    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", G)
+}
+
+Kilroy_CreateBitmapFromFile(sFile) {
+    DllCall("gdiplus\GdipCreateBitmapFromFile", "WStr", sFile, "Ptr*", &pBitmap := 0)
+    return pBitmap
+}
+
+Kilroy_GetImageWidth(pBitmap) {
+    DllCall("gdiplus\GdipGetImageWidth", "Ptr", pBitmap, "UInt*", &w := 0)
+    return w
+}
+
+Kilroy_GetImageHeight(pBitmap) {
+    DllCall("gdiplus\GdipGetImageHeight", "Ptr", pBitmap, "UInt*", &h := 0)
+    return h
+}
+
+Kilroy_CreateDIBSection(w, h) {
+    bi := Buffer(40, 0)
+    NumPut("UInt", 40, "Int", w, "Int", h, "UShort", 1, "UShort", 32, bi)
+    hdc := DllCall("GetDC", "Ptr", 0, "Ptr")
+    hbm := DllCall("CreateDIBSection", "Ptr", hdc, "Ptr", bi, "UInt", 0, "Ptr*", 0, "Ptr", 0, "UInt", 0, "Ptr")
+    DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdc)
+    return hbm
+}
+
