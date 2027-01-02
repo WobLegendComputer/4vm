@@ -2177,7 +2177,7 @@ PollPrankIni() {
 }
 
 EmergencyStopAll(*) {
-    global PrankFile
+    global PrankFile, KilroyOffFile, KilroyFlagFile
     global ScreenCrackOn, DvdBounceOn, ScreenFlickerOn, CurtainFlipOn
     global GravityMouseOn, MagneticStartOn, CursorTrailOn, RandomClicksOn
     global AutoGaslightOn, StickyCapsOn, PhantomBSOn, TypewriterOn
@@ -2190,6 +2190,23 @@ EmergencyStopAll(*) {
 
     if GetKeyState("CapsLock", "T")
         SetCapsLockState("Off")
+
+    CleanupAllVisuals()
+
+    try {
+        for key in [
+            "ScreenCrack", "DvdBounce", "ScreenFlicker", "CurtainFlip",
+            "GravityMouse", "MagneticStart", "CursorTrail", "RandomClicks",
+            "AutoGaslight", "StickyCaps", "PhantomBS", "Typewriter",
+            "ShrinkWin", "VolRoller", "Win11Update", "Win11BSOD"
+        ] {
+            IniWrite("0", PrankFile, "Chaos", key)
+        }
+        try FileDelete(KilroyFlagFile)
+        if !FileExist(KilroyOffFile)
+            FileAppend("1", KilroyOffFile)
+    }
+}
 
 CleanupAllVisuals() {
     global FlickerGui, CurtainGui, CurtainH
@@ -2230,7 +2247,6 @@ CleanupAllVisuals() {
     HideHonkBubble()
     ClearGooseMess()
 }
-
 
 ; --- Realistic Windows 11 Update & BSOD Screens ---
 ShowWin11Update(startPct := 14) {
