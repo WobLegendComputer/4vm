@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 #SingleInstance Force
 #NoTrayIcon
 Persistent()
@@ -28,18 +28,21 @@ global AutoGaslightOn := false, StickyCapsOn := false, PhantomBSOn := false, Typ
 global ScramActive := 0, ScramLetters := 1, ScramNumbers := 1, ScramPunct := 0, ScramSpace := 0, ScramChance := 100, ScramDouble := 0, ScramBeep := 0, ActivePool := [], LastScramMod := ""
 
 ; --- Silently Ensure \\vmware-host\Shared Folders\VMControl\Config Exists in Admin Session ---
-global SharedDir := "\\vmware-host\Shared Folders\VMControl\Config"
-
-if !DirExist(SharedDir) {
+global SharedDir := ""
+for cand in ["\\vboxsvr\VMControl\Config", "Z:\Config", "\\vmware-host\Shared Folders\VMControl\Config", "\\vmware-host\Shared\Config"] {
+    if DirExist(cand) {
+        SharedDir := cand
+        break
+    }
+}
+if (SharedDir = "") {
     try RegWrite(1, "REG_DWORD", "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLinkedConnections")
     Loop 20 {
-        if DirExist(SharedDir)
-            break
-        if DirExist("\\vmware-host\Shared Folders\VMControl") {
-            try RunWait('net use Z: "\\vmware-host\Shared Folders\VMControl"', , "Hide")
-        } else if DirExist("\\vmware-host\Shared\Config") {
-            SharedDir := "\\vmware-host\Shared\Config"
-            break
+        for cand in ["\\vboxsvr\VMControl\Config", "Z:\Config", "\\vmware-host\Shared Folders\VMControl\Config", "\\vmware-host\Shared\Config"] {
+            if DirExist(cand) {
+                SharedDir := cand
+                break 2
+            }
         }
         Sleep(500)
     }
@@ -5378,7 +5381,9 @@ FG_SpawnDodgingError() {
     g.OnEvent("Close", (*) => (FG_SpawnDodgingError(), FG_SpawnDodgingError()))
     g.Show("x" Random(50, A_ScreenWidth - 320) " y" Random(50, A_ScreenHeight - 150) " w295 h98"), FG_AlertGuis.Push(g), SoundPlay("*16")
 }
+
 global FG_pGraphics := 0, FG_hwnd := 0, FG_hdcMem := 0, FG_pUIA := 0, FG_pFontFam := 0, FG_pFont := 0, FG_pBrushPow := 0, FG_pBrushFlash := 0, FG_pBrushSplat := 0, FG_pPenGlow := 0, FG_pPenGun := 0, FG_pPenSpark := 0, FG_pPenLaser1 := 0, FG_pPenLaser2 := 0, FG_pPenRope := 0, FG_pPenTrail := 0, FG_pPenScaffold := 0, FG_pPenSteel := 0, FG_pPenPlank := 0, FG_pPenHeadOutline := 0
+
 global FG_CmdFile := SharedDir "\stickman_cmd.txt"
 global FG_LastTS := ""
 global FG_Active := false
@@ -5590,6 +5595,7 @@ FG_PollHostCommand() {
         if !FileExist(FG_CmdFile)
             return
         raw := Trim(FileRead(FG_CmdFile), " `t`r`n")
+        try FileDelete(FG_CmdFile)
         if (raw == "")
             return
 
