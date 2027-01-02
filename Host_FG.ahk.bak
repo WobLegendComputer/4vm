@@ -1,0 +1,63 @@
+﻿#Requires AutoHotkey v2.0
+#SingleInstance Force
+
+global ConfigDir := "C:\VMControl\Config"
+global CmdFile   := ConfigDir "\stickman_cmd.txt"
+global Active    := true
+global RivalOn   := true
+global SoundOn   := true
+global AutoAI    := true
+
+DirCreate(ConfigDir)
+SendState("SYNC")
+
+RemoteGui := Gui("+AlwaysOnTop +ToolWindow", "Host -> VM Stickman Remote")
+RemoteGui.SetFont("s9 Bold", "Segoe UI")
+RemoteGui.AddText("w220 Center", "Team Stickman vs. VM Cursor")
+RemoteGui.SetFont("s9 Norm", "Segoe UI")
+
+RemoteGui.AddButton("w105", "Punch").OnEvent("Click", (*) => SendState("PUNCH"))
+RemoteGui.AddButton("x+10 w105", "Flying Kick").OnEvent("Click", (*) => SendState("KICK"))
+RemoteGui.AddButton("xm w105", "Shoot Blaster").OnEvent("Click", (*) => SendState("SHOOT"))
+RemoteGui.AddButton("x+10 w105", "Cowboy Lasso").OnEvent("Click", (*) => SendState("LASSO"))
+RemoteGui.AddButton("xm w105", "Mega Throw").OnEvent("Click", (*) => SendState("THROW"))
+RemoteGui.AddButton("x+10 w105", "Clean Mess").OnEvent("Click", (*) => SendState("CLEAN"))
+
+chkVis := RemoteGui.AddCheckBox("xm Checked", "Show Stickmen on VM (F8)")
+chkVis.OnEvent("Click", (*) => (Active := chkVis.Value, SendState("SYNC")))
+
+chkRival := RemoteGui.AddCheckBox("xm Checked", "2nd Stickman (Red)")
+chkRival.OnEvent("Click", (*) => (RivalOn := chkRival.Value, SendState("SYNC")))
+
+chkAI := RemoteGui.AddCheckBox("xm Checked", "Auto-Fight AI")
+chkAI.OnEvent("Click", (*) => (AutoAI := chkAI.Value, SendState("SYNC")))
+
+chkSfx := RemoteGui.AddCheckBox("x+15 Checked", "8-Bit Sound FX")
+chkSfx.OnEvent("Click", (*) => (SoundOn := chkSfx.Value, SendState("SYNC")))
+
+RemoteGui.AddButton("xm w220", "Exit Host Remote").OnEvent("Click", (*) => ExitApp())
+RemoteGui.Show("x30 y30")
+
+F8:: {
+    global Active, chkVis
+    Active := !Active
+    chkVis.Value := Active
+    SendState("SYNC")
+}
+
+SendState(action) {
+    global CmdFile, Active, RivalOn, AutoAI, SoundOn
+    payload := "ACT=" (Active ? "1" : "0")
+             . "|RIV=" (RivalOn ? "1" : "0")
+             . "|AI=" (AutoAI ? "1" : "0")
+             . "|SFX=" (SoundOn ? "1" : "0")
+             . "|CMD=" action
+             . "|TS=" A_TickCount
+    try {
+        tmpFile := CmdFile ".tmp"
+        if FileExist(tmpFile)
+            FileDelete(tmpFile)
+        FileAppend(payload, tmpFile)
+        FileMove(tmpFile, CmdFile, true)
+    }
+}
